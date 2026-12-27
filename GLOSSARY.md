@@ -17,7 +17,7 @@ One installation of the tool acting for exactly one host user, root included. In
 _Avoid_: Agent, node, server
 
 **Version**:
-The content of a component after rendering. A changed secret or value is a new version, even without a new image.
+The content of a component after rendering, including its secret values. A changed secret or value is a new version, even without a new image.
 _Avoid_: Revision, release
 
 **Run**:
@@ -30,11 +30,11 @@ _Avoid_: Sync, reconcile, cycle
 The version from Git runs and has been confirmed healthy.
 
 **Unconfirmed**:
-The version from Git runs and passed its first check, but has not yet been found healthy by a later run.
+The version from Git runs and passed its first check, but has not yet been confirmed.
 _Avoid_: Progressing
 
 **Pending**:
-The version from Git is not installed yet, because its images cannot be downloaded or a dependency is down.
+The version from Git is not installed yet, because its files are invalid, its images cannot be downloaded, a dependency is down, or another component still owns one of its units.
 _Avoid_: Waiting
 
 **Rolled back**:
@@ -49,6 +49,20 @@ A person told the instance to leave the component alone.
 _Avoid_: Paused, disabled
 
 ## Failure handling
+
+**First check**:
+The health check right after an update or a rollback, in the same run.
+
+**Confirmation**:
+The second health check, by a later run and after a minimum time. A version that passes it becomes the last good one.
+
+**Wanted**:
+The version Git describes now.
+_Avoid_: Desired, target
+
+**Installed**:
+The version the instance last put on the host. Manual changes are undone towards this version.
+_Avoid_: Current, active
 
 **Last good**:
 The most recent version of a component that was confirmed healthy. It is the only version a rollback returns to.

@@ -6,7 +6,7 @@ quadkeeper keeps the Podman services on a Linux host in line with a Git reposito
 
 ## Scope
 
-In scope: `.container`, `.pod`, `.network`, `.volume`, `.image`, `.build` and `.kube` files, plain systemd units such as timers and one-shot services, and the config files they use. Rootless and root.
+In scope: `.container`, `.pod`, `.network`, `.volume` and `.image` files, plain systemd units such as timers and one-shot services, and the config files they use. Rootless and root. `.build` and `.kube` files are an [open question](#open-questions); until it is answered, a component that contains one is invalid.
 
 Out of scope:
 
@@ -15,6 +15,7 @@ Out of scope:
 - a job scheduler; systemd timers do that
 - host setup such as users, mounts, sysctls and firewall
 - undoing changes to data
+- systemd template units (`foo@.service`)
 
 ## Component states
 
@@ -23,50 +24,86 @@ A component is in exactly one state. The state is about the version from Git; th
 | State | Meaning | Leaves the state when |
 |---|---|---|
 | Ready | Git's version runs and is confirmed | Git's version changes |
-| Unconfirmed | Git's version passed its first check | the next run confirms or rejects it |
-| Pending | Git's version is not installed yet: a download failed or a dependency is down | the cause is gone; tried on every run |
+| Unconfirmed | Git's version passed its first check | a later run confirms or rejects it, or Git's version changes |
+| Pending | Git's version is not installed yet: its files are invalid, a download failed, a dependency is down, or another component still owns one of its units | the cause is gone; tried on every run |
 | Rolled back | Git's version failed, the last good version runs | Git's version changes, or someone runs `retry` |
 | Held | Git's version failed and nothing was put back | Git's version changes, or someone runs `retry` |
 | Suspended | Someone told the instance to leave it alone | someone runs `resume` |
 
-A component's version is the hash of its rendered files, so a changed secret or value is a new version too. A commit that does not change a component's rendered files does not touch it.
+A component's version is a hash of its rendered files and secret values, so a changed secret is a new version too. The hash is keyed with a random key that each instance creates for itself; a plain hash would let anyone who sees it test guesses for a weak secret. A commit that does not change a component's rendered files does not touch it.
+
+Three versions matter for each component:
+
+- **wanted**: what Git describes now
+- **installed**: what quadkeeper last put on the host
+- **last good**: what a rollback returns to
+
+When the wanted version changes and equals the installed one, nothing restarts. The component is Ready if that version is also the last good one, otherwise Unconfirmed. So reverting a bad commit after a rollback leads straight back to Ready. A held component whose bad commit is reverted gets a normal update, because the failed version is still installed. `retry` and `resume` compare the versions in the same way; `retry` also installs a version that failed before.
 
 ## A run
 
-A timer or a webhook starts a run. Only one run per instance is active at a time.
+A timer, a webhook or a person starts a run. A lock keeps a second run of the same instance out.
 
 1. Fetch the repository. If that fails, work with the last fetched commit.
-2. Render all components for this host and user, then validate them all with Podman's Quadlet generator. An invalid component changes nothing and is reported. A commit that would remove every component is refused.
-3. Confirm or reject the unconfirmed components from the last run.
-4. For each changed component, in dependency order:
+2. Finish what an interrupted run left behind (see [Interruptions](#interruptions)).
+3. Render all components for this host and user, then [validate](#validation) them. An invalid component becomes pending and keeps running as it is.
+4. Confirm or reject the unconfirmed components.
+5. Remove the components that are gone from Git.
+6. For each component whose wanted version is new, in dependency order:
    1. Download its images. If that fails, the component is pending and keeps running as it is.
-   2. Write down what is about to change, so a killed run can be completed or undone.
-   3. Install the files and restart the affected services.
+   2. Write down what is about to change.
+   3. Stop units that are no longer part of it, install the files, reload systemd and restart the affected services.
    4. Check health. On failure, apply the failure policy.
-5. Undo manual changes to installed files and start services that were stopped by hand.
-6. Save state, write status and metrics, send notifications for state changes.
+7. Undo manual changes (see [Manual changes](#manual-changes)).
+8. Save state, write status and metrics, send notifications for state changes.
 
-One failing component does not stop the others.
+One failing component does not stop the others. Components are updated one after another, so a component that hits its health timeout delays those behind it.
 
 ### What restarts
 
-A service restarts when its own unit changes, or when a file from its component that it references changes. `component.toml` covers references that cannot be detected.
+A service restarts when its own unit or one of its secrets changes, or when a file from its component that it references changes. `restart_on` in `component.toml` covers references that cannot be detected.
+
+Services are started without waiting for systemd (`--no-block`), and quadkeeper polls their state. A blocking start of a `Notify=healthy` container returns only after systemd's own timeout. Failed units are reset before a start, so that systemd's start limit does not block a rollback.
 
 ### Dependencies
 
-A component waits only while a component it depends on is down. A dependency that was rolled back is running, so it does not block. If the dependent needed the new version, its own health check fails and it is rolled back as well.
+A component waits only while a component it depends on is down, meaning one of its services is not running or is unhealthy. The dependency's state does not matter: one that was rolled back is running, so it does not block. If the dependent needed the new version, its own health check fails and it is rolled back as well.
+
+### Validation
+
+The rendered files of all components go to a private staging directory. Podman's Quadlet generator writes units from them, and `systemd-analyze verify` checks the plain units together with the generated ones. A component is invalid when one of its expected units is missing from the result or is rejected.
+
+- The generator still writes the valid units when one file is broken, so one invalid component does not affect the others.
+- It ignores plain units and gives no error for them, and prints no message when it writes to a directory. The message comes from a second call with `--dryrun`. Its standard output, the generated units, is not needed and is thrown away.
+- The generator is `/usr/libexec/podman/quadlet` or `/usr/lib/podman/quadlet`, depending on the distribution.
+
+### Interruptions
+
+Before a component changes, its new version is saved in full and the state file records the step that follows. After a kill or a crash, the next run repeats that step from the saved files, whether it was an update, a rollback or a removal, and then checks health as usual. Every step can be repeated without harm.
+
+The state file is written to a temporary file, synced and renamed. If it cannot be read, the run stops with an error and changes nothing. Starting over with an empty state would lose every last good version.
 
 ## Health
 
-| Service | Passes the first check when |
-|---|---|
-| Has a healthcheck | Podman reports it healthy |
-| Has no healthcheck | it stays up for 5 seconds without a restart (configurable) |
-| One-shot job or timer | it is installed; the job is not run |
+| Service | Passes the first check when | Fails when |
+|---|---|---|
+| Has a healthcheck | its unit is active and Podman reports it healthy | Podman reports it unhealthy, its unit fails, or `timeout` passes |
+| Has no healthcheck | its unit is active and stays up for `settle` | systemd restarts it, its unit fails, or `timeout` passes |
+| One-shot job | it is installed; the job is not run | |
+| Timer | it is active | its unit fails |
 
-`validate` warns about long-running services without a healthcheck.
+`settle` is 5 seconds and `timeout` 5 minutes, unless the component sets them. A unit that waits for its next automatic restart is not active. Checking only the restart counter misses this case, because it still shows 0 while systemd waits out `RestartSec`.
 
-**Confirmation.** A version becomes the last good one only when the next run finds it healthy and without restarts in between. Without this step, a service that crashes after 20 seconds would be saved as last good, and the next rollback would return to it. A service that is still starting stays unconfirmed. After that, a failure is reported but no longer triggers a rollback, because the update is unlikely to be the cause.
+Containers are found by the label `PODMAN_SYSTEMD_UNIT`, so a custom `ContainerName` does not matter. All of them are read with one Podman call. Every container of a pod is a service with its own check. `validate` warns about long-running services without a healthcheck.
+
+**Confirmation.** A version becomes the last good one when a later run finds it healthy, without automatic restarts since the first check, and at least `confirm_after` (10 minutes by default) after it. Without this step, a service that crashes after 20 seconds would be saved as last good, and the next rollback would return to it. The minimum age matters when a webhook starts the next run two seconds later.
+
+- A service that crashed, restarted by itself or became unhealthy since the first check rejects the version, and the failure policy applies. A service that someone stopped by hand looks the same to systemd and has the same effect.
+- When a new commit arrives first, the usual rule applies: the version is confirmed if it is old enough and healthy, otherwise the last good version stays as it was. The new version is installed after that.
+- After a reboot, the first check starts again with the full `timeout`, and so does `confirm_after`. Restarts during a boot, for example while a database is still starting, do not count.
+- After confirmation, a failure is reported but no longer triggers a rollback, because the update is unlikely to be the cause.
+
+A reboot is detected by a marker file in the instance's runtime directory, which is empty after every boot. The kernel's boot ID does not work here: in a container it stays the same after a restart.
 
 **Health comes from Podman, not from systemd.** With `Notify=healthy`, systemd waits for the full start timeout even when Podman already reports the container as unhealthy. In a test with Podman 5.8.11 and systemd 259, Podman reported unhealthy within 5 seconds, while systemd waited for the 12-second timeout and then another 45 seconds for a process that ignored the stop signal. With a start timeout of 15 minutes, a bad update would stay down that long. quadkeeper reads the health status itself and stops waiting as soon as it is unhealthy.
 
@@ -79,8 +116,10 @@ A component waits only while a component it depends on is down. A dependency tha
 
 - A failed version is not retried by itself, because every try means downtime. Failed downloads change nothing and are retried on every run.
 - A component without a last good version is held, whatever its policy.
-- A component is also held when the rollback itself fails.
-- Rolling back needs the old image. The last good image IDs are recorded, and the images must survive an image cleanup on the host.
+- A rollback passes the same first check as an update. If it fails, the component is held.
+- The last good version is a full copy of the rendered files and secret values. A rollback needs neither Git nor the SOPS key.
+
+**Images.** A tag such as `latest` may point to another image by the time of a rollback. When a version is installed, quadkeeper records the digest behind every image. A rollback adds a Quadlet drop-in to each container that names the recorded digest, also when the container gets its image from an `.image` file. The next update removes the drop-in. If the image was deleted from the host, Podman downloads it again by digest; keeping it on the host is an [open question](#open-questions).
 
 ## Repository layout
 
@@ -88,12 +127,17 @@ The config format has no stability promise before 1.0.
 
 ```text
 hosts.toml                  # which host and user gets which components
-values/                     # shared and per-host values
-secrets/                    # SOPS files
+values/
+  shared.toml
+  server1.toml              # one host
+  server1.apps.toml         # one user on that host
+secrets/                    # SOPS files, named like the files in values/
+  shared.yaml
 components/paperless/
   component.toml            # optional
   db.container
   paperless.container.gotmpl
+  paperless.env.gotmpl
 ```
 
 ```toml
@@ -113,26 +157,71 @@ on_failure = "hold"
 [health]
 settle = "5s"
 timeout = "10m"
+confirm_after = "10m"
+
+[restart_on]                       # unit = files that restart it
+"paperless.container" = ["extra.conf"]
+
+[podman_secrets]                   # Podman secret = key in secrets/
+paperless-db = "paperless.db_password"
 ```
 
-Services are found from the files; they need no listing. File names of units must be unique per host and user.
+Services are found from the files; they need no listing. File names of units must be unique per host and user, and so must the names of Podman secrets.
 
 - Files ending in `.gotmpl` are Go templates. A missing value is an error. All other files are installed unchanged.
+- Templates read `.values` and `.secrets`. The file for the user overrides the file for the host, which overrides the shared one. Tables are merged key by key, everything else is replaced.
 - Small per-host changes can use Quadlet drop-ins (`foo.container.d/*.conf`) in place of template conditions.
 - `validate` checks everything without touching a host, so it can run in CI.
 
 ## Secrets
 
-Secrets are SOPS files in the repository, decrypted in memory. They reach a service as a Podman secret or a rendered env file. Values never appear in plans, logs, errors or notifications. The saved last good version contains rendered secrets and is readable only by the instance's user.
+Secrets are SOPS files in the repository, decrypted in memory. They reach a service as a Podman secret or a rendered env file. Values never appear in plans, logs, errors or notifications.
+
+Unit files cannot use secrets; `.secrets` is empty there, so a template that tries fails. systemd shows the content of units to every user on the host.
+
+Installed files, saved versions and the staging directory can contain secret values. Their directories are readable only by the instance's user (0700). The files inside keep the mode from Git, because a container that runs as another user must still be able to read a mounted config file. Files left in the staging directory are deleted at the start of the next run.
 
 ## Instances
 
 One instance per user, root included. All instances of a host read the same repository and take only the components listed for their user. They share no state and cannot order work between each other. State records the user, so a root instance that manages several users stays possible. See [ADR 0003](adr/0003-one-instance-per-user.md).
 
+### Paths
+
+| | Root | Rootless |
+|---|---|---|
+| Quadlet and config files | `/etc/containers/systemd/quadkeeper/<component>/` | `~/.config/containers/systemd/quadkeeper/<component>/` |
+| Plain systemd units | `/etc/systemd/system/` | `~/.config/systemd/user/` |
+| Instance settings | `/etc/quadkeeper/config.toml` | `~/.config/quadkeeper/config.toml` |
+| State, saved versions, Git clone | `/var/lib/quadkeeper/` | `~/.local/state/quadkeeper/` |
+| Lock, staging, reboot marker | `/run/quadkeeper/` | `$XDG_RUNTIME_DIR/quadkeeper/` |
+
+Units can refer to config files of their component with a relative path such as `./app.conf`. Rootless instances need lingering turned on for the user.
+
+### Commands
+
+`run`, `status`, `history`, `validate`, `retry <component>`, `suspend <component>`, `resume <component>` and `serve`. `run` and `status` exit with an error when a component is rolled back or held.
+
+`serve` is the permanent mode. It starts a run at a fixed interval and when a webhook with a valid signature (HMAC-SHA256, as sent by GitHub and Forgejo) arrives. Webhooks that arrive during a run lead to one more run. It uses the same code for a run as the timer mode, and listens on localhost unless configured otherwise.
+
 ## Removal and manual changes
 
-- A component that disappears from Git is stopped and its installed files are removed. Volumes and data are never deleted.
-- quadkeeper only touches files it installed.
+### Removal
+
+- A component that disappears from Git is stopped, then its installed files are deleted and systemd is reloaded. Podman volumes and networks and all other data stay. The same applies to a single unit that disappears from a component.
+- quadkeeper only touches files it installed. When a file it wants to install already exists and is not its own, the component is pending and the file stays unchanged.
+- A run that would remove all installed components is refused, unless it is started with `--allow-empty`.
+- A suspended component that disappears from Git stays until `resume`.
+- A unit belongs to one component. When it moves to another one, the new component is pending until neither the installed nor the last good version of the old component contains the unit. The service is down in between, for at least `confirm_after`.
+- A renamed component is removed and installed again, without a last good version.
+
+### Manual changes
+
+Edited or deleted files are restored, and services that are not running are started once per run. The reference is always the installed version, so a rolled back component returns to its last good files and not to the failed ones. A restored file restarts the services that use it.
+
+- Held and suspended components are left alone.
+- One-shot jobs are never started. Only their timers are.
+- Starting a stopped service does not change the state of its component. `status` shows whether it runs.
+- Plain units with an `[Install]` section are enabled, and disabled again when they are removed.
 - `suspend <component>` stops all changes to a component until `resume`. `status` keeps showing it.
 
 ## Observability
@@ -145,20 +234,25 @@ One instance per user, root included. All instances of a host read the same repo
 
 ## Prototype
 
-The prototype decides whether the project goes ahead. It contains the recovery logic only: a local Git repository, plain files, health checks, rollback, saved state and `status`. Templates, SOPS, Apprise and metrics come after it.
+The prototype decides whether the project goes ahead. It contains the recovery logic only: a local Git repository, health checks, rollback, saved state, manual changes, `suspend` and `status`. Every component in `components/` is installed; there is no `hosts.toml`. Files are plain, and `component.toml` supports `on_failure` and `[health]`. Templates, SOPS, dependencies, Apprise and metrics come after it.
 
 It must pass these cases rootless and as root, in a systemd container with Podman:
 
 1. The image cannot be downloaded: the old version keeps running.
-2. The new version crashes immediately: rolled back in the same run.
+2. The new version crashes immediately: rolled back in the same run. Also with `Restart=always` and a restart delay longer or much shorter than `settle`.
 3. The new version crashes after 20 seconds: rolled back in the next run.
-4. The healthcheck fails: rolled back, or held if the component says so.
-5. One component fails: the others still update.
-6. quadkeeper is killed at any step: the next run recovers.
-7. The host reboots before confirmation: a good version is not rolled back.
+4. The healthcheck fails: rolled back, or held if the component says so. Also with `Notify=healthy`, without waiting for systemd's timeout.
+5. One component fails or is invalid: the others still update.
+6. quadkeeper is killed at any step of an update, a rollback or a removal: the next run recovers.
+7. The host reboots before confirmation: a good version is not rolled back. A restart of the test container stands in for the reboot.
 8. The rollback fails: the component is held and reported.
 9. Every component disappears from Git: refused.
-10. Nothing changed: no restarts, and 50 services are checked in under 2 seconds.
+10. Nothing changed: no restarts.
+11. A bad commit is reverted: after a rollback the component is ready again without a restart; after a hold the good version is installed.
+12. Files are edited and services stopped by hand, for a component in each state: ready, unconfirmed, pending and rolled back components return to their installed version; held and suspended ones are left alone.
+13. The tag of the last good image points to another image: the rollback runs the old one.
+
+A separate benchmark checks 50 services without changes in under 2 seconds on a developer machine. It is not a CI test, because shared CI machines vary too much.
 
 Stop and reconsider when a case needs a seventh state or a special exception.
 
@@ -167,4 +261,5 @@ The container does not cover everything. Before the first real use, the same cas
 ## Open questions
 
 - **Changed networks.** Podman must recreate a network to change it, which stops every container on it, across components. Until decided, a changed network is reported and not applied.
-- **Image cleanup.** How to protect last good images from `podman image prune --all`.
+- **Image cleanup.** How to protect last good images from `podman image prune --all`. Without protection, a rollback after a cleanup needs the registry.
+- **`.build` and `.kube` files.** A failed rebuild stops the containers that use the image, before quadkeeper can react (tested with Podman 5.8.11). A local image also has no registry to come back from. Supporting `.build` means building the image before anything stops and keeping the old one.
