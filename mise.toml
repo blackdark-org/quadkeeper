@@ -1,0 +1,14 @@
+[tools]
+go = "1.27.5"
+
+[tasks.check]
+description = "Everything CI checks"
+shell = "bash -c"
+run = """
+set -euo pipefail
+files=$(gofmt -l .)
+test -z "$files" || { echo "gofmt: $files"; exit 1; }
+go mod tidy -diff
+go vet ./...
+go test ./...
+"""
