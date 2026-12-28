@@ -56,7 +56,7 @@ func (p *run) start(ctx context.Context, l launch) (string, error) {
 		}
 	}
 	if err := p.Systemd.Enable(ctx, enable...); err != nil {
-		return err.Error(), nil
+		return refusal(ctx, err)
 	}
 	var err error
 	if c.before, err = p.Systemd.Show(ctx, names(c.units)...); err != nil {
@@ -64,10 +64,11 @@ func (p *run) start(ctx context.Context, l launch) (string, error) {
 	}
 	for _, name := range names(c.units) {
 		switch s := c.before[name]; {
-		case l.affected[name]:
-			restart = append(restart, name)
+		// systemctl restarts one unit after the other. A restart would interrupt what an earlier unit has just pulled in.
 		case s.Down():
 			start = append(start, name)
+		case l.affected[name]:
+			restart = append(restart, name)
 		}
 	}
 	c.started = append(slices.Clone(restart), start...)
@@ -75,15 +76,23 @@ func (p *run) start(ctx context.Context, l launch) (string, error) {
 		return "", err
 	}
 	if err := p.Systemd.Restart(ctx, restart...); err != nil {
-		return err.Error(), nil
+		return refusal(ctx, err)
 	}
 	if err := p.Systemd.Start(ctx, start...); err != nil {
-		return err.Error(), nil
+		return refusal(ctx, err)
 	}
 	if err := p.startOthers(ctx, l.others); err != nil {
 		return "", err
 	}
 	return p.wait(ctx, c)
+}
+
+// refusal turns the error of a command into a failed check, unless the command failed because the run was told to stop.
+func refusal(ctx context.Context, err error) (string, error) {
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	return err.Error(), nil
 }
 
 func (p *run) startOthers(ctx context.Context, units []string) error {
@@ -185,6 +194,8 @@ func (c check) judge(u component.Unit, s host.UnitStatus, health host.Health, no
 		restarts -= c.before[u.Name].Restarts
 	}
 	switch {
+	case s.Active == "failed" && s.Queued:
+		return false, "" // stopped by a restart that is still under way
 	case s.Active == "failed":
 		return false, "failed (" + s.Result + ")"
 	case s.Active == "inactive" && !s.Queued:

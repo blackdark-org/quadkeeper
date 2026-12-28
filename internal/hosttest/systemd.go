@@ -3,6 +3,7 @@ package hosttest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +23,8 @@ type unit struct {
 	bootCrashes int
 	// stopped is when a queued restart is done with the old process.
 	stopped time.Time
+	// between is true once the old process is gone and the queued start has not begun.
+	between bool
 	// stops makes the queued job a stop instead of a restart.
 	stops bool
 	// recent are the starts that count towards systemd's start limit.
@@ -76,6 +79,7 @@ func (h *Host) Restart(ctx context.Context, names ...string) error {
 	return h.queue(ctx, names, true)
 }
 
+// queue hands over one unit after the other, as systemctl does. systemd works on the earlier ones in the meantime.
 func (h *Host) queue(ctx context.Context, names []string, restart bool) error {
 	for _, name := range names {
 		if h.unit(name).Load != "loaded" {
@@ -92,6 +96,8 @@ func (h *Host) queue(ctx context.Context, names []string, restart bool) error {
 				h.enqueue(h.unit(other), false)
 			}
 			h.enqueue(u, false)
+			h.advance(name, u)
+			h.advance(name, u)
 		}
 	}
 	return nil
@@ -167,6 +173,11 @@ func (h *Host) launch(name string, u *unit, at time.Time) {
 	u.starts++
 	u.running = u.text
 	h.createResource(u.text)
+	if h.missesNetwork(u.text) {
+		u.Invocation = fmt.Sprintf("%s-%d", name, u.starts)
+		u.Active, u.Sub, u.Result = "failed", "failed", "exit-code"
+		return
+	}
 	u.Invocation = fmt.Sprintf("%s-%d", name, u.starts)
 	u.since = at
 	u.Active, u.Sub, u.Result = "active", "running", "success"
@@ -186,7 +197,11 @@ func (h *Host) advance(name string, u *unit) {
 			h.stop(u)
 			return
 		}
-		u.Queued, u.Restarts = false, 0
+		if wasRunning := u.Active == "active" || u.Active == "activating" || u.Active == "deactivating"; wasRunning && !u.between {
+			u.Active, u.Sub, u.Result, u.between = "failed", "failed", "signal", true
+			return
+		}
+		u.Queued, u.Restarts, u.between = false, 0, false
 		h.launch(name, u, h.clock)
 	}
 	for {
@@ -304,8 +319,9 @@ func (h *Host) Show(_ context.Context, names ...string) (map[string]host.UnitSta
 		}
 		statuses[name] = u.UnitStatus
 	}
-	for name, u := range h.units {
-		if u.Queued {
+	// In a fixed order, so that a test that depends on the order fails every time.
+	for _, name := range slices.Sorted(maps.Keys(h.units)) {
+		if u := h.units[name]; u.Queued {
 			h.advance(name, u)
 		}
 	}
