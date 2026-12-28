@@ -179,6 +179,11 @@ func (c Component) File(p string) (File, bool) {
 	return c.Files[i], true
 }
 
+// HasQuadlet tells whether one of the Quadlet files has this name.
+func (c Component) HasQuadlet(name string) bool {
+	return slices.ContainsFunc(c.Files, func(f File) bool { return path.Base(f.Path) == name && Classify(f.Path) == Quadlet })
+}
+
 func (c Component) Paths() []string {
 	paths := make([]string, len(c.Files))
 	for i, f := range c.Files {

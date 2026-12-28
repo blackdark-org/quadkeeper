@@ -42,7 +42,19 @@ func CheckRepository(ctx context.Context, repo render.Repository, quadlet func(i
 				valid = append(valid, c)
 			}
 		}
-		check := checker{quadlet(instance.User == "root"), filepath.Join(dir, "staging"), func(name, text string) { add(name, text, true) }}
+		check := checker{
+			quadlet: quadlet(instance.User == "root"), dir: filepath.Join(dir, "staging"),
+			warnMissing: func(name, text string) { add(name, text, true) },
+		}
+		for _, c := range valid {
+			for _, name := range c.NamedResources() {
+				if slices.ContainsFunc(components, func(other component.Component) bool { return other.HasQuadlet(name) }) {
+					continue
+				}
+				add(c.Name, name+" is not in the repository; it has to exist on the host already", true)
+				check.others = append(check.others, placeholder(name))
+			}
+		}
 		units, rejected, err := check.check(ctx, valid, valid)
 		if err != nil {
 			return nil, err
@@ -59,6 +71,14 @@ func CheckRepository(ctx context.Context, repo render.Repository, quadlet func(i
 		}
 	}
 	return findings, nil
+}
+
+// placeholder stands in for a network or volume that only the host has.
+func placeholder(name string) component.File {
+	if component.IsNetwork(name) {
+		return component.File{Path: name, Data: []byte("[Network]\n")}
+	}
+	return component.File{Path: name, Data: []byte("[Volume]\n")}
 }
 
 var missingProgram = regexp.MustCompile(`: Command \S+ is not executable: `)

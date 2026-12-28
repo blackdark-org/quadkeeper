@@ -29,6 +29,8 @@ Config files are in another directory afterwards: below `/etc/containers/systemd
 
 Keep the file names of units and the `VolumeName` and `NetworkName` in them. The containers then use the same volumes and networks as before.
 
+A component can use a network that still belongs to Materia, so the order in which you move them is up to you. `validate` warns about such a network. Move the component that has the network last: taking it away from Materia affects every container on it.
+
 Run `quadkeeper validate` until it has no errors.
 
 ## Move one component

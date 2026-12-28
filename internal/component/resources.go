@@ -10,7 +10,7 @@ import (
 func (c Component) ChangedResources(old Component) []string {
 	var changed []string
 	for _, f := range c.Files {
-		if ext := path.Ext(f.Path); ext != ".network" && ext != ".volume" || Classify(f.Path) != Quadlet {
+		if !IsResource(f.Path) || Classify(f.Path) != Quadlet {
 			continue
 		}
 		if _, existed := old.File(f.Path); !existed {
@@ -24,6 +24,33 @@ func (c Component) ChangedResources(old Component) []string {
 	}
 	return changed
 }
+
+// NamedResources returns the .network and .volume files that the containers and pods of c refer to.
+func (c Component) NamedResources() []string {
+	var names []string
+	for _, f := range c.Files {
+		if ext := path.Ext(f.Path); ext != ".container" && ext != ".pod" || Classify(f.Path) != Quadlet {
+			continue
+		}
+		unit, err := c.quadlet(f.Path)
+		if err != nil {
+			continue
+		}
+		for _, e := range unit {
+			if e.Key != "Network" && e.Key != "Volume" && e.Key != "Mount" {
+				continue
+			}
+			for _, word := range referenceSeparators.Split(e.Value, -1) {
+				if IsResource(word) && !slices.Contains(names, word) {
+					names = append(names, word)
+				}
+			}
+		}
+	}
+	return names
+}
+
+func IsResource(file string) bool { return IsNetwork(file) || path.Ext(file) == ".volume" }
 
 func IsNetwork(file string) bool { return path.Ext(file) == ".network" }
 

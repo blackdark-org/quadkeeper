@@ -15,11 +15,12 @@ func TestCheckRepository(t *testing.T) {
 	t.Parallel()
 	var tree gitrepo.Tree
 	for path, text := range map[string]string{
-		"hosts.toml":                        "[hosts.a.users.root]\ncomponents = [\"good\", \"bad\"]\n[hosts.b.users.apps]\ncomponents = [\"good\", \"same\", \"gone\"]\n",
+		"hosts.toml":                        "[hosts.a.users.root]\ncomponents = [\"good\", \"bad\", \"net\"]\n[hosts.b.users.apps]\ncomponents = [\"good\", \"same\", \"gone\"]\n",
 		"components/good/web.container":     container("app:1"),
 		"components/good/checked.container": container("app:1", "HealthCmd=x"),
 		"components/good/tool.service":      "[Service]\nExecStart=/missing/tool\n",
 		"components/bad/bad.container":      "[Container]\nNope=1\n",
+		"components/net/a.container":        container("app:1", "HealthCmd=x", "Network=elsewhere.network"),
 		"components/same/web.container":     container("app:1", "HealthCmd=x"),
 	} {
 		tree.Files = append(tree.Files, gitrepo.File{Path: path, Data: []byte(text)})
@@ -39,6 +40,7 @@ func TestCheckRepository(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s %s %t %.45s", f.Instance, f.Component, f.IsWarning, f.Text))
 	}
 	want := []string{
+		"a/root net true elsewhere.network is not in the repository; i",
 		"a/root good true tool.service: Command /missing/tool is not ex",
 		"a/root bad false bad.container: unsupported key 'Nope'",
 		"a/root good true web.container has no HealthCmd; unless its im",

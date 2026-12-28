@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -127,17 +128,20 @@ func TestSecretsAndValidation(t *testing.T) {
 
 func TestRejectedComponents(t *testing.T) {
 	i := newInstance(t)
-	foreign := "/etc/containers/systemd/e2e-foreign.container"
+	quadlets := "/etc/containers/systemd"
 	if !isRoot {
-		foreign = filepath.Join(os.Getenv("HOME"), ".config/containers/systemd/e2e-foreign.container")
+		quadlets = filepath.Join(os.Getenv("HOME"), ".config/containers/systemd")
 	}
+	foreign := filepath.Join(quadlets, "e2e-others/e2e-foreign.container")
 	if err := os.MkdirAll(filepath.Dir(foreign), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(foreign, []byte("[Container]\nImage=localhost/x:1\n"), 0o644); err != nil {
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(foreign)) })
+	if err := errors.Join(os.WriteFile(foreign, []byte("[Container]\nImage=localhost/x:1\n"), 0o644),
+		os.WriteFile(filepath.Join(filepath.Dir(foreign), "e2e-others.network"), []byte("[Network]\n"), 0o644),
+		os.WriteFile(filepath.Join(filepath.Dir(foreign), "e2e-others.volume"), []byte("[Volume]\n"), 0o644)); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Remove(foreign) })
 	i.command("systemctl", i.user("daemon-reload")...)
 
 	broken := map[string]string{
@@ -145,7 +149,7 @@ func TestRejectedComponents(t *testing.T) {
 		"network/e2e-network.container": "[Container]\nImage=localhost/x:1\nNetwork=nope.network\n",
 		"plain/e2e-plain.service":       "[Service]\nType=simple\n",
 		"timer/e2e-timer.timer":         "[Timer]\nOnCalendar=bogus\n",
-		"image/e2e-image.container":     "[Container]\nImage=localhost:1/x:1\n",
+		"image/e2e-image.container":     "[Container]\nImage=localhost:1/x:1\nNetwork=e2e-others.network\nVolume=e2e-others.volume:/data\n",
 		"foreign/e2e-foreign.container": "[Container]\nImage=localhost/x:1\n",
 		"foreign/e2e-foreign2.service":  sleeper,
 	}
