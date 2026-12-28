@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
 )
@@ -20,12 +21,15 @@ var pullOptions = map[string]string{
 }
 
 func (Podman) Exists(ctx context.Context, reference string) (bool, error) {
-	_, err := run(ctx, nil, "podman", "image", "exists", reference)
+	_, err := run(ctx, nil, "podman", "image", "exists", "--", reference)
 	if err != nil && failedWithStatus(err) {
 		return false, nil
 	}
 	return err == nil, err
 }
+
+// pullTimeout is enough for a large image on a slow line.
+const pullTimeout = time.Hour
 
 func (Podman) Pull(ctx context.Context, image component.Image, reference string) error {
 	args := []string{"pull", "--quiet"}
@@ -34,6 +38,8 @@ func (Podman) Pull(ctx context.Context, image component.Image, reference string)
 			args = append(args, option+"="+e.Value)
 		}
 	}
+	ctx, cancel := withTimeout(ctx, pullTimeout)
+	defer cancel()
 	_, err := run(ctx, nil, "podman", append(args, "--", reference)...)
 	return err
 }
@@ -46,7 +52,7 @@ type Image struct {
 }
 
 func (Podman) Inspect(ctx context.Context, reference string) (Image, error) {
-	out, err := run(ctx, nil, "podman", "image", "inspect", reference)
+	out, err := run(ctx, nil, "podman", "image", "inspect", "--", reference)
 	if err != nil {
 		return Image{}, err
 	}
