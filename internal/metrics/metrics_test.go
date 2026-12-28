@@ -1,6 +1,9 @@
 package metrics
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -42,5 +45,27 @@ func TestWrite(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(got.String())
+	}
+}
+
+func TestDashboardAndAlertsUseExistingMetrics(t *testing.T) {
+	var written strings.Builder
+	if err := Write(&written, reconcile.Status{LastRun: time.Unix(1, 0)}, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"grafana-dashboard.json", "alerts.yml"} {
+		data, err := os.ReadFile(filepath.Join("../../packaging/monitoring", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		used := regexp.MustCompile(`quadkeeper_[a-z_]+`).FindAllString(string(data), -1)
+		if len(used) == 0 {
+			t.Errorf("%s uses no metrics", name)
+		}
+		for _, metric := range used {
+			if !strings.Contains(written.String(), "# TYPE "+metric+" ") {
+				t.Errorf("%s uses %s, which does not exist", name, metric)
+			}
+		}
 	}
 }

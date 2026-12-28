@@ -345,7 +345,7 @@ Edited or deleted files are restored, and services that are not running are star
 | `quadkeeper_last_run_timestamp_seconds`, `quadkeeper_last_run_duration_seconds`, `quadkeeper_last_run_success` | the last run; a rolled back component does not make it unsuccessful |
 | `quadkeeper_fetch_success`, `quadkeeper_notifications_pending`, `quadkeeper_build_info{version}` | |
 
-Alert on an old `last_run_timestamp_seconds` as well: a quadkeeper that no longer runs cannot report that itself.
+`packaging/monitoring` has a Grafana dashboard and alert rules for them. One rule fires on an old `last_run_timestamp_seconds`, because a quadkeeper that no longer runs cannot report that itself.
 
 ## Failure cases
 
