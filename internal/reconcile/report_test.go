@@ -133,7 +133,7 @@ func TestUnsentChangesAreKept(t *testing.T) {
 	inbox.expect("web:  > unconfirmed", "web:  > unconfirmed", "web:  > unconfirmed", "web:  > unconfirmed")
 	inbox.fail = nil
 	w.confirm(r)
-	inbox.expect("web:  > unconfirmed", "web: unconfirmed > ready")
+	inbox.expect("web:  > ready")
 
 	// A receiver that is broken for good must not repeat the message for the others forever.
 	inbox.fail = notify.ErrPartly
@@ -144,24 +144,24 @@ func TestUnsentChangesAreKept(t *testing.T) {
 	inbox.expect("web: ready > suspended", "web: ready > suspended", "web: ready > suspended")
 }
 
-func TestOnlyTheLatestUnsentChangesAreKept(t *testing.T) {
+func TestOnlyTheLatestStateOfAComponentWaits(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	r := repo{"web/web.container": container("app:1")}
-	w.apply(r)
+	good := repo{"db/db.container": container("db:1"), "web/web.container": container("app:1")}
+	w.apply(good)
+	w.confirm(good)
 	inbox := w.subscribe()
 	inbox.fail = errors.New("no route to host")
-	for range 51 {
-		w.must(w.runner.Suspend(t.Context(), "web"))
-		w.apply(r)
-		w.must(w.runner.Resume(t.Context(), "web"))
-		w.apply(r)
-	}
-	inbox.got = nil
-	w.apply(r)
-	if len(inbox.got) != 100 || inbox.got[99] != "web: suspended > unconfirmed" {
-		t.Errorf("got %d changes: %q", len(inbox.got), inbox.got)
-	}
+	w.host.Behaviours["sha256:app2"] = hosttest.Behaviour{Crashes: true}
+	w.apply(good.with(repo{"web/web.container": container("app:2")}))
+	fixed := good.with(repo{"web/web.container": container("app:1", "Exec=other")})
+	w.apply(fixed)
+	w.must(w.runner.Suspend(t.Context(), "db"))
+	inbox.got, inbox.fail = nil, nil
+
+	w.confirm(fixed)
+
+	inbox.expect("db: ready > suspended", "web: rolled back > ready")
 }
 
 func TestFailingRunsAreReported(t *testing.T) {

@@ -12,9 +12,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// maxUnsent bounds the changes that wait for a notification service that does not answer.
-const maxUnsent = 100
-
 // maxRefusals is how often changes are sent when only some of the receivers get them. Every attempt repeats the
 // message for the others.
 const maxRefusals = 3
@@ -104,8 +101,7 @@ func (p *run) announce(change state.Change) {
 	}
 	p.log(change.Component, "state changed", details...)
 	if p.Notify != nil {
-		p.state.Unsent = append(p.state.Unsent, change)
-		p.state.Unsent = p.state.Unsent[max(0, len(p.state.Unsent)-maxUnsent):]
+		p.state.Unsent = state.Queue(p.state.Unsent, change)
 	}
 }
 
