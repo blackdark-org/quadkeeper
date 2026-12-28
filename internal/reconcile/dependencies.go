@@ -15,7 +15,7 @@ func (p *run) waitsFor(ctx context.Context, facts *state.Component) (string, err
 		if dependency == nil || dependency.Installed == nil {
 			return "it depends on " + name + ", which is not installed", nil
 		}
-		units := running(dependency.Installed.Units)
+		units := managed(dependency.Installed.Units)
 		statuses, health, err := p.observe(ctx, units)
 		if err != nil {
 			return "", err

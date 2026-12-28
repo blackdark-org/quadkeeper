@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,7 @@ func (p *run) repair(ctx context.Context) error {
 	var units []component.Unit
 	for _, name := range p.active() {
 		if facts := p.state.Components[name]; facts.Installed != nil {
-			units = append(units, running(facts.Installed.Units)...)
+			units = append(units, managed(facts.Installed.Units)...)
 		}
 	}
 	statuses, err := p.Systemd.Show(ctx, names(units)...)
@@ -30,7 +31,7 @@ func (p *run) repair(ctx context.Context) error {
 			return nil
 		}
 		var down []string
-		for _, u := range running(facts.Installed.Units) {
+		for _, u := range managed(facts.Installed.Units) {
 			if statuses[u.Name].Down() {
 				down = append(down, u.Name)
 			}
@@ -50,7 +51,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 		return err
 	}
 	changed := !slices.EqualFunc(saved.Files, onHost.Files, func(a, b component.File) bool {
-		return a.Path == b.Path && a.Exec == b.Exec && string(a.Data) == string(b.Data)
+		return a.Path == b.Path && string(a.Data) == string(b.Data)
 	})
 	if !changed && len(down) == 0 && len(facts.Restarting) == 0 {
 		return nil
@@ -63,11 +64,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 	for _, unit := range facts.Restarting {
 		affected[unit] = true
 	}
-	facts.Restarting = nil
-	for unit := range affected {
-		facts.Restarting = append(facts.Restarting, unit)
-	}
-	slices.Sort(facts.Restarting)
+	facts.Restarting = slices.Sorted(maps.Keys(affected))
 	if !facts.Confirmed() {
 		facts.Installed.Boot = "" // a kill from here on must not leave the old check in place
 	}
@@ -75,12 +72,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 		return err
 	}
 	if changed {
-		p.log(name, "restoring changed files")
-		p.step("restore files")
-		if err := p.writeFiles(ctx, saved); err != nil {
-			return err
-		}
-		if err := p.Systemd.Reload(ctx); err != nil {
+		if err := p.restoreFiles(ctx, saved); err != nil {
 			return err
 		}
 	}
@@ -106,6 +98,15 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 	default:
 		return p.passed(ctx, facts)
 	}
+}
+
+func (p *run) restoreFiles(ctx context.Context, saved component.Component) error {
+	p.log(saved.Name, "restoring changed files")
+	p.step("restore files")
+	if err := p.writeFiles(ctx, saved); err != nil {
+		return err
+	}
+	return p.Systemd.Reload(ctx)
 }
 
 // readFiles reads what the host has in place of the files of saved.

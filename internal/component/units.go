@@ -1,6 +1,7 @@
 package component
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -53,7 +54,7 @@ func (c Component) Units(generated Generated) ([]Unit, error) {
 		}
 		merged, err := c.merge(text, name+".d")
 		if err != nil {
-			return nil, &FileError{f.Path, err}
+			return nil, fmt.Errorf("%s: %w", f.Path, err)
 		}
 		if target := triggers(name, merged); target != "" {
 			triggered[target] = true
@@ -72,14 +73,6 @@ func (c Component) Units(generated Generated) ([]Unit, error) {
 	}
 	return units, nil
 }
-
-type FileError struct {
-	Path string
-	Err  error
-}
-
-func (e *FileError) Error() string { return e.Path + ": " + e.Err.Error() }
-func (e *FileError) Unwrap() error { return e.Err }
 
 func (c Component) merge(text []byte, dropInDir string) (unitfile.File, error) {
 	merged, err := unitfile.Parse(text)

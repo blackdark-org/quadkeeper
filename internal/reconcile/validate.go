@@ -3,6 +3,7 @@ package reconcile
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 
@@ -31,34 +32,8 @@ func (p *run) validate(ctx context.Context, pending []component.Component) (map[
 		}
 	}
 
-	// A rejected component stays as it is, so the others have to work with its installed version.
-	// That can reject more of them, for example one that uses a network only the new version has.
-	units := checker{quadlet: p.Quadlet, dir: filepath.Join(p.Paths.Runtime, "staging")}
-	for {
-		var candidates, stage []component.Component
-		for name := range p.state.Components {
-			i := slices.IndexFunc(pending, func(c component.Component) bool { return c.Name == name })
-			if _, rejected := reasons[name]; i < 0 || rejected {
-				stage = append(stage, installed[name])
-			} else {
-				stage = append(stage, pending[i])
-				candidates = append(candidates, pending[i])
-			}
-		}
-		if len(candidates) == 0 {
-			return reasons, nil
-		}
-		units, rejected, err := units.check(ctx, stage, candidates)
-		if err != nil {
-			return nil, err
-		}
-		if len(rejected) == 0 {
-			p.units = units
-			break
-		}
-		for name, reason := range rejected {
-			reasons[name] = reason
-		}
+	if err := p.checkTogether(ctx, pending, installed, reasons); err != nil {
+		return nil, err
 	}
 	for _, c := range pending {
 		if reasons[c.Name] != "" {
@@ -75,7 +50,38 @@ func (p *run) validate(ctx context.Context, pending []component.Component) (map[
 	return reasons, nil
 }
 
-// checkFiles finds problems that need neither Podman nor systemd.
+// checkTogether adds to reasons what Podman and systemd find wrong when all components are in place, and sets p.units.
+// A rejected component stays as it is, so the others have to work with its installed version. That can reject more of
+// them, for example one that uses a network only the new version has.
+func (p *run) checkTogether(ctx context.Context, pending []component.Component, installed map[string]component.Component, reasons map[string]string) error {
+	check := checker{quadlet: p.Quadlet, dir: filepath.Join(p.Paths.Runtime, "staging")}
+	for {
+		var candidates, stage []component.Component
+		for name := range p.state.Components {
+			i := slices.IndexFunc(pending, func(c component.Component) bool { return c.Name == name })
+			if _, rejected := reasons[name]; i < 0 || rejected {
+				stage = append(stage, installed[name])
+			} else {
+				stage = append(stage, pending[i])
+				candidates = append(candidates, pending[i])
+			}
+		}
+		if len(candidates) == 0 {
+			return nil
+		}
+		units, rejected, err := check.check(ctx, stage, candidates)
+		if err != nil {
+			return err
+		}
+		if len(rejected) == 0 {
+			p.units = units
+			return nil
+		}
+		maps.Copy(reasons, rejected)
+	}
+}
+
+// checkFiles compares the files of c with the other components and with what is on the host.
 func (p *run) checkFiles(ctx context.Context, c, installed component.Component) (string, error) {
 	if c.Problem != "" {
 		return c.Problem, nil

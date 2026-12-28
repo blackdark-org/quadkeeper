@@ -44,7 +44,6 @@ func (Podman) Pull(ctx context.Context, image component.Image, reference string)
 	return err
 }
 
-// Image is a local image.
 type Image struct {
 	// Digest is the name of the image with its digest in place of the tag.
 	Digest      string

@@ -1,6 +1,7 @@
 package component
 
 import (
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -31,7 +32,7 @@ func (c Component) Images(all []Component) ([]Image, error) {
 		}
 		unit, err := c.quadlet(f.Path)
 		if err != nil {
-			return nil, &FileError{f.Path, err}
+			return nil, fmt.Errorf("%s: %w", f.Path, err)
 		}
 		image := Image{Reference: unit.Last("Container", "Image"), LocalOnly: unit.Last("Container", "Pull") == "never"}
 		if strings.HasSuffix(image.Reference, ".image") {

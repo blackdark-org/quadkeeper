@@ -102,11 +102,11 @@ func (p *run) startOthers(ctx context.Context, units []string) error {
 // the RestartSec of the next version, so systemd could start that version before quadkeeper does, and its restart
 // counter would then speak against the next version. It returns why a unit did not stop.
 func (p *run) stopUnstable(ctx context.Context, installed *state.Installation, units []component.Unit, affected map[string]bool) (string, error) {
-	statuses, err := p.Systemd.Show(ctx, names(running(units))...)
+	statuses, err := p.Systemd.Show(ctx, names(managed(units))...)
 	if err != nil {
 		return "", err
 	}
-	unstable := filter(names(running(units)), func(name string) bool {
+	unstable := filter(names(managed(units)), func(name string) bool {
 		s := statuses[name]
 		isSteady := s.Active == "active" && installed != nil && installed.Passed && s.Restarts == installed.Restarts[name]
 		return affected[name] && !isSteady && !s.Down()
@@ -229,6 +229,6 @@ func names(units []component.Unit) []string {
 	return names
 }
 
-func running(units []component.Unit) []component.Unit {
+func managed(units []component.Unit) []component.Unit {
 	return slices.DeleteFunc(slices.Clone(units), func(u component.Unit) bool { return !u.Run })
 }

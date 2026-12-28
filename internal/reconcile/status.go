@@ -44,7 +44,6 @@ type ServiceStatus struct {
 	Problem string `json:"problem,omitempty"`
 }
 
-// Problems lists the services that do not work.
 func (c ComponentStatus) Problems() []string {
 	var problems []string
 	for _, s := range c.Services {

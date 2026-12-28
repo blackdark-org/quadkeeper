@@ -95,7 +95,6 @@ type Counts struct {
 
 const maxHistory = 20
 
-// Record adds to the history.
 func (c *Component) Record(r Record) {
 	c.History = append(c.History, r)
 	c.History = c.History[max(0, len(c.History)-maxHistory):]

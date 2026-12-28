@@ -88,72 +88,18 @@ func (p *run) recordDigest(ctx context.Context, image component.Image, reference
 
 // apply installs a saved version and checks it. Every step can be repeated, so an interrupted run continues here.
 func (p *run) apply(ctx context.Context, name string, next *state.Installation) error {
-	facts := p.state.Components[name]
-	old, err := p.store.LoadVersion(name, facts.Installed)
+	c, err := p.plan(ctx, name, next)
 	if err != nil {
 		return err
 	}
-	saved, err := p.store.LoadVersion(name, next)
+	reason, err := p.replace(ctx, name, c)
 	if err != nil {
 		return err
-	}
-	affected := saved.Affected(old, next.Units, facts.Settings.RestartOn, filepath.Join(p.Paths.Quadlet, name))
-	// After a failed check, also a service that did not change may be the one that is stuck.
-	if facts.Installed != nil && !facts.Installed.Passed {
-		for _, u := range next.Units {
-			affected[u.Name] = true
-		}
-	}
-	// Saved together with the failure when this is a rollback, so that a kill does not lose it.
-	facts.Changing, facts.Recreate = next, false
-	networks := changedNetworks(old, saved)
-	if len(networks) > 0 {
-		if err := p.noteDisplaced(ctx, name); err != nil {
-			return err
-		}
-	}
-	if err := p.save(); err != nil {
-		return err
-	}
-
-	if reason, err := p.restoreImages(ctx, saved, next); reason != "" || err != nil {
-		if err != nil {
-			return err
-		}
-		return p.fail(ctx, name, reason)
-	}
-	if facts.Installed != nil {
-		if err := p.retire(ctx, name, facts.Installed, *next, affected); err != nil {
-			return err
-		}
-	}
-	p.step("write files")
-	if err := p.writeFiles(ctx, saved); err != nil {
-		return err
-	}
-	reason, err := p.stopUnstable(ctx, facts.Installed, next.Units, affected)
-	if err != nil {
-		return err
-	}
-	if reason == "" && len(networks) > 0 {
-		if reason, err = p.removeNetworks(ctx, old, facts.Installed, networks); err != nil {
-			return err
-		}
-	}
-	if err := p.Systemd.Reload(ctx); err != nil {
-		return err
-	}
-	if reason == "" {
-		if reason, err = p.start(ctx, launch{next.Units, affected, facts.Settings, false, facts.Displaced}); err != nil {
-			return err
-		}
 	}
 	if reason != "" {
 		return p.fail(ctx, name, reason)
 	}
-	if facts.Failed == next.Version {
-		facts.Failed, facts.Failure = "", ""
-	}
+	facts := p.state.Components[name]
 	facts.Installed, facts.Changing, facts.Displaced = next, nil, nil
 	next.Passed = true
 	result := state.Installed
@@ -162,6 +108,74 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 	}
 	p.record(name, result, next, "")
 	return p.passed(ctx, facts)
+}
+
+// change is the way from the installed version of a component to another one.
+type change struct {
+	next *state.Installation
+	// old and saved are the files of both versions.
+	old, saved component.Component
+	affected   map[string]bool
+	networks   []string
+}
+
+// plan works out a change and notes in the state that it has begun.
+func (p *run) plan(ctx context.Context, name string, next *state.Installation) (change, error) {
+	facts := p.state.Components[name]
+	c := change{next: next}
+	var err error
+	if c.old, err = p.store.LoadVersion(name, facts.Installed); err != nil {
+		return c, err
+	}
+	if c.saved, err = p.store.LoadVersion(name, next); err != nil {
+		return c, err
+	}
+	c.affected = c.saved.Affected(c.old, next.Units, facts.Settings.RestartOn, filepath.Join(p.Paths.Quadlet, name))
+	// After a failed check, also a service that did not change may be the one that is stuck.
+	if facts.Installed != nil && !facts.Installed.Passed {
+		for _, u := range next.Units {
+			c.affected[u.Name] = true
+		}
+	}
+	c.networks = changedNetworks(c.old, c.saved)
+	if len(c.networks) > 0 {
+		if err := p.noteDisplaced(ctx, name); err != nil {
+			return c, err
+		}
+	}
+	// Saved together with the failure when this is a rollback, so that a kill does not lose it.
+	facts.Changing, facts.Recreate = next, false
+	return c, p.save()
+}
+
+// replace carries out a change. It returns why the next version does not work, if that is so.
+func (p *run) replace(ctx context.Context, name string, c change) (string, error) {
+	facts := p.state.Components[name]
+	if reason, err := p.restoreImages(ctx, c.saved, c.next); reason != "" || err != nil {
+		return reason, err
+	}
+	if facts.Installed != nil {
+		if err := p.retire(ctx, name, facts.Installed, *c.next, c.affected); err != nil {
+			return "", err
+		}
+	}
+	p.step("write files")
+	if err := p.writeFiles(ctx, c.saved); err != nil {
+		return "", err
+	}
+	reason, err := p.stopUnstable(ctx, facts.Installed, c.next.Units, c.affected)
+	if err != nil {
+		return "", err
+	}
+	if reason == "" && len(c.networks) > 0 {
+		if reason, err = p.removeNetworks(ctx, c.old, facts.Installed, c.networks); err != nil {
+			return "", err
+		}
+	}
+	if err := p.Systemd.Reload(ctx); err != nil || reason != "" {
+		return reason, err
+	}
+	return p.start(ctx, launch{c.next.Units, c.affected, facts.Settings, false, facts.Displaced})
 }
 
 // restoreImages downloads images that were deleted since the version was saved.
@@ -181,7 +195,7 @@ func (p *run) restoreImages(ctx context.Context, saved component.Component, next
 // passed records the first check of the installed version.
 func (p *run) passed(ctx context.Context, facts *state.Component) error {
 	installed := facts.Installed
-	statuses, err := p.Systemd.Show(ctx, names(running(installed.Units))...)
+	statuses, err := p.Systemd.Show(ctx, names(managed(installed.Units))...)
 	if err != nil {
 		return err
 	}
