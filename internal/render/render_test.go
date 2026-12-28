@@ -182,6 +182,7 @@ func TestRepositoryThatCannotBeUsed(t *testing.T) {
 		"parent directory":      {map[string]string{"hosts.toml": "[hosts.one.users.apps]\ncomponents = [\"..\"]\n"}, "component name"},
 		"name of a drop-in":     {map[string]string{"hosts.toml": "[hosts.one.users.apps]\ncomponents = [\"a.container.d\"]\n"}, "component name"},
 		"link instead of hosts": {map[string]string{"hosts.toml": "link"}, "symbolic links"},
+		"link to values":        {map[string]string{"hosts.toml": "", "values": "link"}, "values: symbolic links"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var tree gitrepo.Tree

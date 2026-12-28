@@ -44,12 +44,14 @@ func Load(tree gitrepo.Tree) (Repository, error) {
 	for _, f := range tree.Files {
 		r.files[f.Path] = f
 	}
+	for _, p := range []string{hostsFile, componentsDir, valuesDir, secretsDir} {
+		if r.files[p].Irregular {
+			return r, fmt.Errorf("%s: %w", p, errIrregular)
+		}
+	}
 	file, ok := r.files[hostsFile]
 	if !ok {
 		return r, fmt.Errorf("the repository has no %s", hostsFile)
-	}
-	if file.Irregular {
-		return r, fmt.Errorf("%s: %w", hostsFile, errIrregular)
 	}
 	var content struct {
 		Hosts map[string]struct {
