@@ -10,7 +10,7 @@ quadkeeper runs once per user. Root and each rootless user have their own instal
 ## 1. Install the program
 
 ```bash
-version=0.1.0 # x-release-please-version
+version=0.1.1 # x-release-please-version
 arch=amd64    # or arm64
 name="quadkeeper_${version}_linux_$arch"
 curl -fLO "https://github.com/blackdark-org/quadkeeper/releases/download/v$version/$name.tar.gz"
