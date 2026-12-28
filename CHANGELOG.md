@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/blackdark-org/quadkeeper/compare/v0.1.0...v0.1.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* publish binaries again after the Fedora test image vanished (@BlackDark) ([0bb9e59](https://github.com/blackdark-org/quadkeeper/commit/0bb9e5935949e2ba8dd7b42d6df4bb4c931d441bb47a267f21784c7e3a2b0707))
+
 ## 0.1.0 (2026-12-28)
 
 
