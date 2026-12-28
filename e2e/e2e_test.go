@@ -25,10 +25,10 @@ func TestInstallUpdateRemove(t *testing.T) {
 	files := map[string]string{
 		"app/component.toml":             quick,
 		"app/e2e.image":                  image(registry),
-		"app/e2e-web.container":          container + "ContainerName=e2e-custom\nUser=1234\nVolume=./conf:/conf:ro\nVolume=e2e-data.volume:/data\nNetwork=e2e-net.network\n",
+		"app/e2e-web.container":          container + "ContainerName=e2e-custom\nHealthCmd=true\nHealthInterval=500ms\nUser=1234\nVolume=./conf:/conf:ro\nVolume=e2e-data.volume:/data\nNetwork=e2e-net.network\n",
 		"app/e2e-web.container.d/x.conf": "[Container]\nEnvironment=FROM_DROP_IN=yes\n",
 		"app/conf/a/b":                   "one",
-		"app/e2e-worker.container":       container + "Pod=e2e-pod.pod\n",
+		"app/e2e-worker.container":       container + "Pod=e2e-pod.pod\nHealthCmd=true\nHealthInterval=500ms\n",
 		"app/e2e-pod.pod":                "[Pod]\n",
 		"app/e2e-net.network":            "[Network]\n",
 		"app/e2e-data.volume":            "[Volume]\n",
@@ -245,6 +245,7 @@ func BenchmarkRunWithoutChanges(b *testing.B) {
 	files := map[string]string{"image/e2e.image": image(registry)}
 	for n := range 50 {
 		files[fmt.Sprintf("c%d/e2e-%d.container", n, n)] = container
+		files[fmt.Sprintf("c%d/component.toml", n)] = quick
 	}
 	i.commit(files)
 	i.mustRun()
