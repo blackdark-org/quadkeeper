@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/blackdark-org/quadkeeper/compare/v0.1.1...v0.2.0) (2026-12-28)
+
+
+### Features
+
+* accept networks and volumes that others installed (@BlackDark) ([1c86e4c](https://github.com/blackdark-org/quadkeeper/commit/1c86e4c9babb9dab8cf454dc226976795eec3fad275c7c58b341919753829ba4)), refs [#11](https://github.com/blackdark-org/quadkeeper/issues/11)
+
+
+### Bug Fixes
+
+* install units that start a script of their own component (@BlackDark) ([095370b](https://github.com/blackdark-org/quadkeeper/commit/095370bab5eb8342e47132e847591e539cf0693c113bf8c2b790d94054525d57)), refs [#11](https://github.com/blackdark-org/quadkeeper/issues/11)
+
 ## [0.1.1](https://github.com/blackdark-org/quadkeeper/compare/v0.1.0...v0.1.1) (2026-12-28)
 
 
