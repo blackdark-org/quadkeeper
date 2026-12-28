@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -61,7 +62,9 @@ type Runner struct {
 	User    string
 	Now     func() time.Time
 	Sleep   func(time.Duration)
-	Log     func(format string, args ...any)
+	Log     *slog.Logger
+	// Notify sends changes to people. It is nil when nobody wants to know.
+	Notify func(ctx context.Context, changes []state.Change) error
 	// Step is called before every change to files. Tests use it to kill a run there.
 	Step func(name string)
 }
@@ -96,34 +99,47 @@ type run struct {
 	secrets map[string]host.Secret
 }
 
+// Run brings the host in line with what source describes. It waits for another run of the instance to end.
 func (r *Runner) Run(ctx context.Context, source Source, options Options) error {
-	unlock, err := host.Lock(r.Paths.Runtime)
+	unlock, err := host.WaitForLock(ctx, r.Paths.Runtime)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 
-	store := state.Store{Dir: r.Paths.State}
-	st, err := store.Load(r.User)
-	if err != nil {
+	begin := r.Now()
+	p := &run{Runner: r, store: state.Store{Dir: r.Paths.State}, errs: map[string]error{}}
+	if p.state, err = p.store.Load(r.User); err != nil {
 		return err
 	}
+	if err := p.pass(ctx, source, options); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		p.errs[""] = err
+		// What this run still has in memory may not describe the host.
+		if p.state, err = p.store.Load(r.User); err != nil {
+			return err
+		}
+	}
+	return p.finish(ctx, begin)
+}
+
+func (p *run) pass(ctx context.Context, source Source, options Options) (err error) {
 	snapshot, err := source(ctx)
 	if err != nil {
 		return err
 	}
 	if snapshot.FetchError != "" {
-		r.Log("using commit %.8s, because fetching failed: %s", snapshot.Commit, snapshot.FetchError)
+		p.Log.Warn("fetching failed, using the last fetched commit", "commit", snapshot.Commit, "reason", snapshot.FetchError)
 	}
-	if len(snapshot.Components) == 0 && len(st.Components) > 0 && !options.AllowEmpty {
+	if len(snapshot.Components) == 0 && len(p.state.Components) > 0 && !options.AllowEmpty {
 		return ErrWouldRemoveAll
 	}
-	boot, err := host.Boot(r.Paths.Runtime)
-	if err != nil {
+	if p.boot, err = host.Boot(p.Paths.Runtime); err != nil {
 		return err
 	}
-
-	p := &run{Runner: r, store: store, state: st, commit: snapshot.Commit, wanted: snapshot.Components, boot: boot, errs: map[string]error{}}
+	p.commit, p.wanted = snapshot.Commit, snapshot.Components
 	for _, c := range p.wanted {
 		p.want(c)
 	}
@@ -136,14 +152,29 @@ func (r *Runner) Run(ctx context.Context, source Source, options Options) error 
 	if err := p.keepImages(ctx, ""); err != nil {
 		return err
 	}
-	for name, facts := range st.Components {
-		if err := store.Clean(name, facts); err != nil {
+	for name, facts := range p.state.Components {
+		if err := p.store.Clean(name, facts); err != nil {
 			return err
 		}
 	}
-	st.Commit, st.FetchError = snapshot.Commit, snapshot.FetchError
-	st.LastRun = r.Now()
-	return errors.Join(append(slices.Collect(maps.Values(p.errs)), p.save())...)
+	p.state.Commit, p.state.FetchError = snapshot.Commit, snapshot.FetchError
+	return p.reportComponents(ctx)
+}
+
+func (p *run) finish(ctx context.Context, begin time.Time) error {
+	var errs []error
+	p.state.Errors = nil
+	for _, name := range slices.Sorted(maps.Keys(p.errs)) {
+		errs = append(errs, p.errs[name])
+		p.state.Errors = append(p.state.Errors, p.errs[name].Error())
+	}
+	p.state.LastRun = p.Now()
+	p.state.Duration = p.state.LastRun.Sub(begin)
+	p.reportRuns()
+	if err := p.save(); err != nil {
+		return err
+	}
+	return errors.Join(append(errs, p.notify(ctx))...)
 }
 
 // active returns the names of components the run may change, dependencies first.
@@ -236,11 +267,6 @@ func (p *run) update(ctx context.Context) error {
 		} else if err := p.install(ctx, c, p.units[name]); err != nil {
 			return err
 		}
-		if problem := facts.Explain(); problem != "" {
-			p.Log("%s: %s: %s", name, facts.Status(), problem)
-		} else {
-			p.Log("%s: installed", name)
-		}
 		return p.save()
 	})
 }
@@ -262,6 +288,7 @@ func (p *run) removeComponent(ctx context.Context, name string) error {
 	if err := p.remove(ctx, name, p.state.Components[name]); err != nil {
 		return fmt.Errorf("remove: %w", err)
 	}
+	p.reportRemoval(name)
 	delete(p.state.Components, name)
 	if err := p.save(); err != nil {
 		return err
@@ -270,7 +297,7 @@ func (p *run) removeComponent(ctx context.Context, name string) error {
 	if err := p.store.Clean(name, nil); err != nil {
 		return err
 	}
-	p.Log("%s: removed", name)
+	p.log(name, "removed")
 	return nil
 }
 

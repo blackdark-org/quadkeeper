@@ -212,12 +212,12 @@ func (c check) isOld(u component.Unit, s host.UnitStatus) bool {
 	return slices.Contains(c.started, u.Name) && s.Invocation == c.before[u.Name].Invocation
 }
 
-func (p *run) observe(ctx context.Context, units []component.Unit) (map[string]host.UnitStatus, map[string]host.Health, error) {
-	statuses, err := p.Systemd.Show(ctx, names(units)...)
+func (r *Runner) observe(ctx context.Context, units []component.Unit) (map[string]host.UnitStatus, map[string]host.Health, error) {
+	statuses, err := r.Systemd.Show(ctx, names(units)...)
 	if err != nil || !slices.ContainsFunc(units, func(u component.Unit) bool { return u.Healthcheck }) {
 		return statuses, nil, err
 	}
-	health, err := p.Podman.Health(ctx)
+	health, err := r.Podman.Health(ctx)
 	return statuses, health, err
 }
 

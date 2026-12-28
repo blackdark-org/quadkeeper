@@ -2,14 +2,18 @@
 package settings
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/blackdark-org/quadkeeper/internal/component"
 )
 
 type Settings struct {
@@ -20,6 +24,47 @@ type Settings struct {
 	Host string `toml:"host"`
 	Git  Git    `toml:"git"`
 	SOPS SOPS   `toml:"sops"`
+
+	Notifications Notifications `toml:"notifications"`
+	Metrics       Metrics       `toml:"metrics"`
+	Serve         Serve         `toml:"serve"`
+}
+
+type Notifications struct {
+	// URL is where an Apprise API server takes messages. URLFile is a file with it, if it contains something secret.
+	URL     string `toml:"url"`
+	URLFile string `toml:"url_file"`
+	Tag     string `toml:"tag"`
+	// OnlyProblems leaves out updates that work.
+	OnlyProblems bool `toml:"only_problems"`
+}
+
+type Metrics struct {
+	// File is written after every run, for the textfile collector of the Prometheus node exporter.
+	File string `toml:"file"`
+}
+
+// Serve is only used by the permanent mode.
+type Serve struct {
+	Listen            string             `toml:"listen"`
+	Interval          component.Duration `toml:"interval"`
+	WebhookSecretFile string             `toml:"webhook_secret_file"`
+}
+
+// WebhookSecret returns nil if webhooks are not used.
+func (s Serve) WebhookSecret() ([]byte, error) {
+	if s.WebhookSecretFile == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(s.WebhookSecretFile)
+	if err != nil {
+		return nil, err
+	}
+	secret := bytes.TrimSpace(data)
+	if len(secret) == 0 {
+		return nil, fmt.Errorf("%s is empty", s.WebhookSecretFile)
+	}
+	return secret, nil
 }
 
 type Git struct {
@@ -35,7 +80,7 @@ type SOPS struct {
 
 // Load reads a settings file. A file that does not exist gives the defaults and fs.ErrNotExist.
 func Load(path string) (Settings, error) {
-	s := Settings{Branch: "main"}
+	s := Settings{Branch: "main", Serve: Serve{Listen: "127.0.0.1:9853", Interval: component.Duration{Duration: 5 * time.Minute}}}
 	var err error
 	if s.Host, err = os.Hostname(); err != nil {
 		return s, err
@@ -74,11 +119,18 @@ func (s Settings) check() error {
 	}
 	for key, file := range map[string]string{
 		"git.password_file": s.Git.PasswordFile, "git.ssh_key_file": s.Git.SSHKeyFile, "git.known_hosts_file": s.Git.KnownHostsFile,
-		"sops.age_key_file": s.SOPS.AgeKeyFile,
+		"sops.age_key_file": s.SOPS.AgeKeyFile, "notifications.url_file": s.Notifications.URLFile, "metrics.file": s.Metrics.File,
+		"serve.webhook_secret_file": s.Serve.WebhookSecretFile,
 	} {
 		if file != "" && !filepath.IsAbs(file) {
 			return fmt.Errorf("%s has to be an absolute path", key)
 		}
+	}
+	if s.Notifications.URL != "" && s.Notifications.URLFile != "" {
+		return errors.New("notifications has both url and url_file")
+	}
+	if s.Serve.Interval.Duration < time.Second {
+		return errors.New("serve.interval has to be at least one second")
 	}
 	return nil
 }

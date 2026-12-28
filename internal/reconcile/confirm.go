@@ -13,7 +13,7 @@ func (p *run) finishInterrupted(ctx context.Context) error {
 	return p.each(ctx, func(name string, facts *state.Component) error {
 		switch {
 		case facts.Removing:
-			p.Log("%s: continuing an interrupted removal", name)
+			p.log(name, "continuing an interrupted removal")
 			if err := p.removeComponent(ctx, name); err != nil {
 				return err
 			}
@@ -21,7 +21,7 @@ func (p *run) finishInterrupted(ctx context.Context) error {
 				p.want(c)
 			}
 		case facts.Changing != nil && p.isWanted(name):
-			p.Log("%s: continuing an interrupted change", name)
+			p.log(name, "continuing an interrupted change")
 			if err := p.apply(ctx, name, facts.Changing); err != nil {
 				return err
 			}
@@ -52,7 +52,7 @@ func (p *run) confirm(ctx context.Context) error {
 			return nil
 		}
 		facts.LastGood = facts.Installed
-		p.Log("%s: confirmed", name)
+		p.record(name, state.Confirmed, facts.Installed, "")
 		return p.save()
 	})
 }

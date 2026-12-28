@@ -2,7 +2,7 @@ package reconcile_test
 
 import (
 	"encoding/json"
-	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -53,7 +53,7 @@ func TestSecretsAreRepairedAndNeverShown(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	var log strings.Builder
-	w.runner.Log = func(format string, args ...any) { fmt.Fprintf(&log, format, args...) }
+	w.runner.Log = slog.New(slog.NewJSONHandler(&log, nil))
 	w.secrets["db"] = "hunter2"
 	w.apply(withSecret)
 	delete(w.host.PodmanSecrets, "web-db")

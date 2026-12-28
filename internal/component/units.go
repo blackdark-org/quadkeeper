@@ -22,6 +22,9 @@ type Unit struct {
 	Healthcheck bool `json:"healthcheck,omitempty"`
 }
 
+// IsImage is true for units that only download an image.
+func (u Unit) IsImage() bool { return path.Ext(u.Source) == ".image" }
+
 // Settles tells whether the unit has to stay up for a while to count as working. The others are done once they are active.
 func (u Unit) Settles() bool {
 	return !u.Healthcheck && slices.Contains([]string{".container", ".pod", ".service"}, path.Ext(u.Source))
@@ -63,7 +66,7 @@ func (c Component) Units(generated Generated) ([]Unit, error) {
 		})
 	}
 	for i := range units {
-		if triggered[units[i].Name] || path.Ext(units[i].Source) == ".image" {
+		if triggered[units[i].Name] || units[i].IsImage() {
 			units[i].Run = false
 		}
 	}

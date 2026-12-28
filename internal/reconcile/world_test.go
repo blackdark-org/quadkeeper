@@ -3,6 +3,7 @@ package reconcile_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,7 +57,7 @@ func newWorld(t *testing.T) *world {
 	}
 	return &world{T: t, host: h, secrets: map[string]string{}, runner: &reconcile.Runner{
 		Systemd: h, Podman: h, Quadlet: h, Paths: h.Paths, User: "tester",
-		Now: h.Now, Sleep: h.Sleep, Log: t.Logf,
+		Now: h.Now, Sleep: h.Sleep, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
 	}}
 }
 

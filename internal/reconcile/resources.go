@@ -96,7 +96,7 @@ func (p *run) removeNetworks(ctx context.Context, old component.Component, insta
 			}
 		}
 		name := old.ResourceName(file)
-		p.Log("%s: recreating the network %s", old.Name, name)
+		p.log(old.Name, "recreating a network", "network", name)
 		if err := p.Podman.DeleteNetwork(ctx, name); err != nil {
 			return fmt.Sprintf("the network %s cannot be deleted: %v", name, err), nil
 		}
@@ -139,7 +139,7 @@ func (p *run) keepImages(ctx context.Context, updating string) error {
 	}
 	if len(problems) > 0 {
 		// The update can go on: a rollback would only have to download the image again.
-		p.Log("%s: old images are not protected from pruning: %s", updating, strings.Join(problems, "; "))
+		p.log(updating, "old images are not protected from pruning", "reason", strings.Join(problems, "; "))
 	}
 	for image := range kept {
 		if !needed[image] {

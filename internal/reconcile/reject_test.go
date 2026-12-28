@@ -4,7 +4,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/blackdark-org/quadkeeper/internal/host"
 	"github.com/blackdark-org/quadkeeper/internal/reconcile"
@@ -197,19 +199,19 @@ func TestStateThatCannotBeUsedStopsTheRun(t *testing.T) {
 	}
 }
 
-func TestSecondRunIsKeptOut(t *testing.T) {
+func TestSecondRunWaits(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	unlock, err := host.Lock(w.host.Paths.Runtime)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := repo{"web/web.container": container("app:1")}
-	if err := w.try(r, reconcile.Options{}); !errors.Is(err, host.ErrLocked) {
-		t.Errorf("got %v", err)
+	var unlocked atomic.Bool
+	time.AfterFunc(300*time.Millisecond, func() { unlocked.Store(true); unlock() })
+	w.apply(repo{"web/web.container": container("app:1")})
+	if !unlocked.Load() {
+		t.Error("the run did not wait")
 	}
-	unlock()
-	w.apply(r)
 }
 
 func TestFilesAreProtectedButReadableInContainers(t *testing.T) {

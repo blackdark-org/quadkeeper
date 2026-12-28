@@ -1,0 +1,15 @@
+[Unit]
+Description=Keep Podman services in line with Git
+Documentation=https://github.com/blackdark-org/quadkeeper
+Wants=network-online.target
+After=network-online.target
+Conflicts=quadkeeper.timer
+
+[Service]
+ExecStart=/usr/local/bin/quadkeeper serve
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
