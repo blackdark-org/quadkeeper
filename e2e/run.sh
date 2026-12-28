@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Runs the end-to-end tests as root and as a rootless user, in a container with systemd and Podman.
 # Arguments go to the test program, for example: -test.run Install
+# E2E_OS is fedora for a recent Podman, or debian for the oldest supported one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-name="quadkeeper-e2e-$$"
+os=${E2E_OS:-fedora}
+image="quadkeeper-e2e-$os"
+name="$image-$$"
 bin=$(mktemp -d)
 cleanup() {
   docker rm --force --volumes "$name" >/dev/null 2>&1 || true
@@ -19,7 +22,7 @@ go build -o "$bin/quadkeeper" ./cmd/quadkeeper &
 build=$!
 go test -c -tags e2e -o "$bin/e2e.test" ./e2e &
 compile=$!
-docker build --quiet --tag quadkeeper-e2e e2e >/dev/null
+docker build --quiet --tag "$image" --file "e2e/$os.Dockerfile" e2e >/dev/null
 wait "$build"
 wait "$compile"
 cp -R internal/render/testdata "$bin/testdata"
@@ -27,7 +30,7 @@ cp -R packaging/systemd "$bin/systemd"
 chmod -R a+rX "$bin"
 
 # Without a limit some machines do not offer the pids controller to the container, and Podman needs it.
-docker run --detach --name "$name" --pids-limit 20000 --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp quadkeeper-e2e >/dev/null
+docker run --detach --name "$name" --pids-limit 20000 --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp "$image" >/dev/null
 docker cp --quiet "$bin/." "$name:/usr/local/bin/"
 
 wait_for_boot() {
