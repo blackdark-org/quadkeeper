@@ -18,6 +18,7 @@ var (
 	back     = state.Condition{Status: state.RolledBack, Commit: "0123456789abcdef", Reason: "web.service failed"}
 	updated  = state.Change{Component: "db", Previous: &ready, Now: state.Condition{Status: state.Unconfirmed}}
 	rolled   = state.Change{Component: "web", Previous: &ready, Now: back}
+	broken   = state.Change{Component: "db", Previous: &ready, Now: state.Condition{Status: state.Ready, Problems: []string{"db.service is unhealthy"}}}
 	repaired = state.Change{Component: "web", Previous: &back, Now: ready}
 )
 
@@ -35,6 +36,8 @@ func TestSend(t *testing.T) {
 			`{"title":"nas (root): web rolled back","body":"web: rolled back (was ready), commit 01234567\n  web.service failed","type":"warning","tag":"ops"}`},
 		"recovery is not left out": {[]state.Change{repaired}, true,
 			`{"title":"nas (root): web ready","body":"web: ready (was rolled back)","type":"success","tag":"ops"}`},
+		"a service that fails later": {[]state.Change{broken}, true,
+			`{"title":"nas (root): db does not work","body":"db: does not work\n  db.service is unhealthy","type":"failure","tag":"ops"}`},
 		"nothing left": {[]state.Change{updated}, true, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

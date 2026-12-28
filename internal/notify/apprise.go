@@ -107,14 +107,14 @@ func (a Apprise) compose(changes []state.Change) message {
 	}
 	title := fmt.Sprintf("%s: %d changes", a.Sender, len(changes))
 	if len(changes) == 1 {
-		title = strings.TrimSpace(fmt.Sprintf("%s: %s %s", a.Sender, changes[0].Component, changes[0].Now.Status))
+		title = strings.TrimSpace(fmt.Sprintf("%s: %s %s", a.Sender, changes[0].Component, headline(changes[0].Now)))
 	}
 	return message{Title: title, Body: strings.Join(lines, "\n"), Type: severities[worst], Tag: a.Tag}
 }
 
 func severity(c state.Change) string {
 	switch {
-	case c.Now.Status == state.Held || c.Now.Status == state.RunsFail:
+	case c.Now.Status == state.Held || c.Now.Status == state.RunsFail || c.Now.NeedsAttention() && len(c.Now.Problems) > 0:
 		return "failure"
 	case c.Now.NeedsAttention():
 		return "warning"
@@ -125,12 +125,20 @@ func severity(c state.Change) string {
 	}
 }
 
+// headline does not call a component ready when one of its services is down.
+func headline(c state.Condition) string {
+	if c.NeedsAttention() && len(c.Problems) > 0 && (c.Status == state.Ready || c.Status == state.Unconfirmed) {
+		return "does not work"
+	}
+	return string(c.Status)
+}
+
 func line(c state.Change) string {
 	var b strings.Builder
 	if c.Component != "" {
 		b.WriteString(c.Component + ": ")
 	}
-	b.WriteString(string(c.Now.Status))
+	b.WriteString(headline(c.Now))
 	if c.Previous != nil && c.Previous.Status != c.Now.Status {
 		fmt.Fprintf(&b, " (was %s)", c.Previous.Status)
 	}
