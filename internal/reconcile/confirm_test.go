@@ -316,6 +316,18 @@ func TestRepairOfAnUnconfirmedVersionStartsItsClockAgain(t *testing.T) {
 	w.expectState("web", state.Ready, "")
 }
 
+func TestUnconfirmedVersionThatFailsAfterARepairIsRolledBack(t *testing.T) {
+	t.Parallel()
+	w := confirmed(t, hosttest.Behaviour{})
+	r := v2.with(repo{"web/web.container": container("app:2", "Volume=./conf:/c")})
+	w.apply(r)
+	w.must(os.Remove(w.quadletFile("web/conf")))
+	w.host.Behaviours["sha256:app2"] = hosttest.Behaviour{Hangs: true}
+	w.apply(r)
+	w.expectState("web", state.RolledBack, "was not ready within 5m0s")
+	w.expectRuns("web.service", "@sha256:app1")
+}
+
 func TestKilledRepairDoesNotLeadToAnEarlyConfirmation(t *testing.T) {
 	t.Parallel()
 	r := v1.with(repo{"web/web.container": container("app:1", "Volume=./conf:/c")})
