@@ -109,10 +109,12 @@ The state file is written to a temporary file, synced and renamed. If it cannot 
 | Has a healthcheck | its unit is active and Podman reports it healthy | Podman reports it unhealthy, its unit fails, or `timeout` passes |
 | Has no healthcheck | its unit is active and stays up for `settle` | systemd restarts it, its unit fails, or `timeout` passes |
 | One-shot job | it is installed; the job is not run | |
-| Network, volume or image unit | it is active | its unit fails |
+| Network or volume unit | it is active | its unit fails |
 | Timer | it is active | its unit fails |
 
-A one-shot job is a plain service or a container with `Type=oneshot`. Quadlet also generates one-shot units for networks, volumes and images. Those are started like any other service. The image unit is needed only when something other than a container uses it.
+A one-shot job is a plain service or a container with `Type=oneshot`. Quadlet also generates one-shot units for networks and volumes; those are started like any other service.
+
+The unit generated from an `.image` file is not treated as a service: quadkeeper never starts, restarts or checks it, and only reads the file for its image reference and download options. systemd still starts it when a volume needs it.
 
 `settle` is 5 seconds and `timeout` 5 minutes, unless the component sets them. A unit that waits for its next automatic restart is not active. Checking only the restart counter misses this case, because it still shows 0 while systemd waits out `RestartSec`.
 
