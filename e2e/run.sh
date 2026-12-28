@@ -29,19 +29,23 @@ cp -R internal/render/testdata "$bin/testdata"
 cp -R packaging/systemd "$bin/systemd"
 chmod -R a+rX "$bin"
 
-# Without a limit some machines do not offer the pids controller to the container, and Podman needs it.
-docker run --detach --name "$name" --pids-limit 20000 --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp "$image" >/dev/null
+docker run --detach --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp "$image" >/dev/null
 docker cp --quiet "$bin/." "$name:/usr/local/bin/"
 
+# Nothing may enter the container before systemd has set up its cgroups: a foreign process in the root cgroup keeps
+# systemd from turning on the controllers that Podman needs. docker cp starts no process.
 wait_for_boot() {
   local state
-  for _ in $(seq 60); do
-    # Early in the boot systemctl cannot connect yet and prints "offline" or nothing.
-    state=$(docker exec "$name" systemctl is-system-running --wait 2>/dev/null || true)
-    [[ $state =~ ^(running|degraded)$ ]] && docker exec "$name" systemctl --quiet is-active user@1001.service && return
-    sleep 0.5
+  for _ in $(seq 120); do
+    if docker cp "$name:/var/lib/booted" - >/dev/null 2>&1; then
+      state=$(docker exec "$name" systemctl is-system-running --wait || true)
+      docker exec "$name" rm /var/lib/booted
+      [[ $state =~ ^(running|degraded)$ ]] && return
+      break
+    fi
+    sleep 0.25
   done
-  echo "the test host did not start"
+  echo "the test host did not start: ${state:-no sign of life}"
   return 1
 }
 
