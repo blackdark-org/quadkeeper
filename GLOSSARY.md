@@ -64,6 +64,9 @@ _Avoid_: Desired, target
 The version the instance last put on the host. Manual changes are undone towards this version.
 _Avoid_: Current, active
 
+**Failed**:
+The version that failed last. It is not tried again until someone runs `retry` or another version has worked in between.
+
 **Last good**:
 The most recent version of a component that was confirmed healthy. It is the only version a rollback returns to.
 _Avoid_: Previous, last applied
