@@ -68,6 +68,16 @@ func TestNetworkIsRecreatedAutomatically(t *testing.T) {
 		w.expectNetwork("Subnet=2")
 		w.expectRuns("web.service", "@sha256:app1")
 	})
+	t.Run("network with a name of its own", func(t *testing.T) {
+		t.Parallel()
+		named := repo{"net/shared.network": "[Network]\nSubnet=1\nNetworkName=lan\n"}
+		w := installed(t, sharedNetwork.with(named))
+		w.apply(sharedNetwork.with(automatic).with(repo{"net/shared.network": "[Network]\nSubnet=2\nNetworkName=lan\n"}))
+		if got := w.host.Networks["lan"]; !strings.Contains(got, "Subnet=2") {
+			t.Errorf("the network is %q", got)
+		}
+		w.expectRuns("web.service", "@sha256:app1")
+	})
 	t.Run("rollback", func(t *testing.T) {
 		t.Parallel()
 		w := installed(t, sharedNetwork)
@@ -142,17 +152,19 @@ func TestKilledNetworkUpdateIsFinishedByTheNextRun(t *testing.T) {
 
 func TestChangedVolumeIsNeverDeleted(t *testing.T) {
 	t.Parallel()
-	r := v1.with(repo{"web/data.volume": "[Volume]\nLabel=1\n"})
-	changed := v1.with(repo{"web/data.volume": "[Volume]\nLabel=2\n"})
-	w := installed(t, r)
-	w.apply(changed)
-	w.expectState("web", state.Pending, "podman volume rm systemd-data")
+	for name, line := range map[string]string{"systemd-data": "", "own-name": "VolumeName=own-name\n"} {
+		r := v1.with(repo{"web/data.volume": "[Volume]\nLabel=1\n" + line})
+		changed := v1.with(repo{"web/data.volume": "[Volume]\nLabel=2\n" + line})
+		w := installed(t, r)
+		w.apply(changed)
+		w.expectState("web", state.Pending, "podman volume rm "+name)
 
-	delete(w.host.Volumes, "systemd-data")
-	w.apply(changed)
-	w.expectState("web", state.Unconfirmed, "")
-	if got := w.host.Volumes["systemd-data"]; !strings.Contains(got, "Label=2") {
-		t.Errorf("got %q", got)
+		delete(w.host.Volumes, name)
+		w.apply(changed)
+		w.expectState("web", state.Unconfirmed, "")
+		if got := w.host.Volumes[name]; !strings.Contains(got, "Label=2") {
+			t.Errorf("got %q", got)
+		}
 	}
 }
 

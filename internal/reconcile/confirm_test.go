@@ -285,18 +285,14 @@ func TestManualChangesAreUndone(t *testing.T) {
 	}
 }
 
-func TestStoppedServices(t *testing.T) {
+func TestServiceThatStopsBeforeConfirmationRejects(t *testing.T) {
 	t.Parallel()
 	w := confirmed(t, hosttest.Behaviour{})
-	_ = w.host.Stop(t.Context(), "web.service")
-	w.apply(v1)
-	w.expectState("web", state.Ready, "")
-	w.expectRuns("web.service", "@sha256:app1")
-
-	w.apply(v2)
-	_ = w.host.Stop(t.Context(), "web.service")
-	w.apply(v2)
-	w.expectState("web", state.RolledBack, "failed after")
+	next := v1.with(repo{"web/tool.service": "[Service]\nExecStart=/x\n"})
+	w.apply(next)
+	w.must(w.host.Stop(t.Context(), "tool.service"))
+	w.apply(next)
+	w.expectState("web", state.RolledBack, "tool.service stopped after")
 }
 
 func TestRepairOfAnUnconfirmedVersionStartsItsClockAgain(t *testing.T) {

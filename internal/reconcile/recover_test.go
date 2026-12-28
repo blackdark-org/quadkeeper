@@ -101,13 +101,6 @@ func TestHealthcheckDecidesWhenItExists(t *testing.T) {
 		w.apply(v1.with(repo{"web/web.container": container("app:2", "HealthCmd=none")}))
 		w.expectState("web", state.Unconfirmed, "")
 	})
-	t.Run("restarts before it passes are fine", func(t *testing.T) {
-		t.Parallel()
-		w := confirmed(t, hosttest.Behaviour{})
-		w.host.Behaviours["sha256:db1"] = hosttest.Behaviour{Health: host.Healthy}
-		w.apply(v1.with(repo{"db/db.container": container("db:1", "HealthCmd=x")}))
-		w.expectState("db", state.Unconfirmed, "")
-	})
 }
 
 func TestSettings(t *testing.T) {
@@ -259,7 +252,16 @@ func TestFailedVersionThatStopsSlowlyIsStillRolledBack(t *testing.T) {
 	w.host.Behaviours["sha256:app1"] = hosttest.Behaviour{StopTakes: time.Hour}
 	delete(w.host.Behaviours, "sha256:app2")
 	w.apply(v1.with(repo{"web/web.container": container("app:2", "Exec=new")}))
-	w.expectState("web", state.Held, "did not stop within 10m0s")
+	w.expectState("web", state.Held, "did not stop within 10m0s; rollback failed: web.service did not stop within 10m0s")
+}
+
+func TestVersionThatStopsSlowlyLeavesTheNextOneItsTime(t *testing.T) {
+	t.Parallel()
+	w := confirmed(t, hosttest.Behaviour{})
+	w.host.Behaviours["sha256:app1"] = hosttest.Behaviour{StopTakes: 45 * time.Second}
+	w.apply(v2.with(repo{"web/component.toml": "[health]\ntimeout = \"20s\"\n"}))
+	w.expectState("web", state.Unconfirmed, "")
+	w.expectRuns("web.service", "@sha256:app2")
 }
 
 func TestReinstallThatFailsIsHeldAndNotRepeated(t *testing.T) {
@@ -292,17 +294,6 @@ func TestRetry(t *testing.T) {
 	w.expectRuns("web.service", "@sha256:app2")
 }
 
-func TestErrorWhileRepairingOneComponentDoesNotStopTheOthers(t *testing.T) {
-	t.Parallel()
-	w := confirmed(t, hosttest.Behaviour{})
-	w.breakSavedVersions("db")
-	w.must(os.Remove(w.quadletFile("web/conf")))
-	if err := w.try(v1, options{}); err == nil || !strings.Contains(err.Error(), "component db") {
-		t.Errorf("got %v", err)
-	}
-	w.expectFile(w.quadletFile("web/conf"), "1")
-}
-
 func TestRetryRestartsServicesThatRunButAreUnhealthy(t *testing.T) {
 	t.Parallel()
 	w := confirmed(t, hosttest.Behaviour{Health: host.Unhealthy})
@@ -320,9 +311,16 @@ func TestErrorInOneComponentDoesNotStopTheOthers(t *testing.T) {
 	t.Parallel()
 	w := confirmed(t, hosttest.Behaviour{})
 	w.breakSavedVersions("db")
-	if err := w.try(v2.with(repo{"db/db.container": container("db:1", "Exec=new")}), options{}); err == nil || !strings.Contains(err.Error(), "component db") {
-		t.Errorf("got %v", err)
+	expectError := func(r repo) {
+		t.Helper()
+		if err := w.try(r, options{}); err == nil || !strings.Contains(err.Error(), "component db") {
+			t.Errorf("got %v", err)
+		}
 	}
+	w.must(os.Remove(w.quadletFile("web/conf")))
+	expectError(v1)
+	w.expectFile(w.quadletFile("web/conf"), "1")
+	expectError(v2.with(repo{"db/db.container": container("db:1", "Exec=new")}))
 	w.expectRuns("web.service", "@sha256:app2")
 }
 

@@ -236,23 +236,7 @@ func TestKilledRunIsFinishedByTheNext(t *testing.T) {
 	}
 }
 
-func TestManualChangesAreUndone(t *testing.T) {
-	i := newInstance(t)
-	registry, _ := startRegistry(t)
-	i.commit(map[string]string{"app/component.toml": quick, "app/e2e.image": image(registry), "app/e2e-app.container": container + "Volume=./conf:/conf\n", "app/conf": "good"})
-	i.waitFor("app", "ready")
-	conf := i.property("e2e-app.service", "SourcePath")
-	conf = filepath.Join(filepath.Dir(conf), "conf")
-	if err := os.WriteFile(conf, []byte("edited"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	i.command("systemctl", i.user("stop", "e2e-app.service")...)
-	i.mustRun()
-	i.expect("config", i.command("podman", "exec", "systemd-e2e-app", "cat", "/conf"), "good")
-	i.expect("state", i.status("app"), "ready: ")
-}
-
-func TestServiceThatFailsIsHeld(t *testing.T) {
+func TestServiceWhoseDependencyFailsIsHeld(t *testing.T) {
 	i := newInstance(t)
 	files := map[string]string{"app/component.toml": quick, "app/e2e-app.service": sleeper}
 	i.commit(files)
@@ -261,7 +245,7 @@ func TestServiceThatFailsIsHeld(t *testing.T) {
 	files["app/e2e-dep.service"] = "[Service]\nType=notify\nExecStart=/usr/bin/false\n"
 	i.commit(files)
 	i.run()
-	i.expectContains("app", i.status("app"), "held: ")
+	i.expectContains("app", i.status("app"), "held: e2e-app.service did not keep running")
 }
 
 func TestChangedNetwork(t *testing.T) {
