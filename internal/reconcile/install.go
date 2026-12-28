@@ -157,7 +157,7 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 	facts.Installed, facts.Changing, facts.Displaced = next, nil, nil
 	next.Passed = true
 	result := state.Installed
-	if facts.Status() == state.RolledBack {
+	if facts.Confirmed() && facts.Wanted != next.Version {
 		result = state.WentBack
 	}
 	p.record(name, result, next, "")
