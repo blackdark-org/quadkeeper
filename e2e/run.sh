@@ -26,8 +26,15 @@ chmod -R a+rX "$bin"
 
 docker run --detach --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp quadkeeper-e2e >/dev/null
 docker cp --quiet "$bin/." "$name:/usr/local/bin/"
-# Fails when some unit failed to start, which does not matter here.
-docker exec "$name" systemctl is-system-running --wait >/dev/null || true
+# Early in the boot systemctl cannot connect yet and prints "offline" or nothing.
+booted=""
+for _ in $(seq 60); do
+  booted=$(docker exec "$name" systemctl is-system-running --wait 2>/dev/null || true)
+  [[ $booted =~ ^(running|degraded)$ ]] && docker exec "$name" systemctl --quiet is-active user@1001.service && break
+  booted=""
+  sleep 0.5
+done
+[[ -n $booted ]] || { echo "the test host did not start"; exit 1; }
 
 docker exec --user home --workdir /home/home "$name" e2e.test -test.v "$@" >"$bin/rootless.log" 2>&1 &
 rootless=$!
