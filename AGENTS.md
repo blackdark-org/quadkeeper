@@ -9,7 +9,7 @@ Change or remove a test only when the request changes its contract; otherwise as
 
 Tests, in this order:
 - `internal/reconcile`: a whole run against real files and the simulated host in `internal/hosttest`. New behaviour starts here.
-- `mise run e2e` (seconds, needs Docker): real systemd and Podman, root and rootless, on Fedora or with `E2E_OS=debian` on the oldest supported Podman. Run it after changing `internal/host`, `internal/hosttest` or how units are started, stopped or validated. CI runs it only before a release and by hand.
+- `mise run e2e` (seconds, needs Docker): real systemd and Podman, root and rootless, on Fedora or with `E2E_OS=debian` on the oldest supported Podman. Run it after changing `internal/host`, `internal/hosttest` or how units are started, stopped or validated. CI runs it only on the release PR and by hand.
 - Unsure what systemd or Podman does: find out end to end, then make `internal/hosttest` behave the same and test there. An end-to-end failure that no unit test shows means the simulation is wrong; fix that first.
 - Keep an end-to-end test only for what the simulation assumes. Delete tests that another one covers.
 
@@ -61,7 +61,7 @@ Leave every touched area (functions, blocks, and docs your change edits) cleaner
 
 - Conventional Commits. One topic per PR.
 - Commit type = what users notice, not files touched: `feat` something new they can do, `fix` something wrong got better, `perf` noticeably faster. Everything else (`refactor`, `docs`, `test`, `build`, `ci`, `chore`) neither releases nor shows up in the changelog.
-- Release: merge the release-please PR. GitHub starts no checks for it, so run `gh workflow run ci.yml --ref release-please--branches--main` and wait for it first. If the binaries are missing afterwards: `gh workflow run release.yml -f tag=vX.Y.Z`.
+- Release: merge the release-please PR. Its CI run waits for a maintainer's approval and is the only one with the end-to-end tests: publishing does not repeat them. If the binaries are missing afterwards: `gh workflow run release.yml -f tag=vX.Y.Z`.
 - Merge: rebase when commits are logically separate and clean, squash otherwise.
 - PR already merged → branch anew from `origin/main`, open a new PR.
 - Force-push: `--force-with-lease` on own branches only.

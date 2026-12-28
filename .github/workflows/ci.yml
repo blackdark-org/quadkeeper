@@ -97,7 +97,7 @@ jobs:
 
   e2e:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || inputs.ref != '' || startsWith(github.head_ref, 'release-please--')
+    if: github.event_name == 'workflow_dispatch' && inputs.ref == '' || startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
