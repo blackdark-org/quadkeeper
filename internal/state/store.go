@@ -97,7 +97,7 @@ func (s Store) SaveVersion(version string, c component.Component) error {
 	if err := os.RemoveAll(tmp); err != nil {
 		return err
 	}
-	if err := WriteFiles(tmp, c.Files); err != nil {
+	if err := writeFiles(tmp, c.Files); err != nil {
 		return err
 	}
 	return os.Rename(tmp, dir)

@@ -17,9 +17,8 @@ import (
 type Server struct {
 	Interval time.Duration
 	// Secret is what webhooks are signed with. Without one there are no webhooks.
-	Secret []byte
-	Run    func(ctx context.Context)
-	// Metrics answers /metrics.
+	Secret  []byte
+	Run     func(ctx context.Context)
 	Metrics http.HandlerFunc
 }
 

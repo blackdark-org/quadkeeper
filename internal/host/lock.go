@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var ErrLocked = errors.New("another run of this instance is active")
+var errLocked = errors.New("another run of this instance is active")
 
 // Lock keeps other runs of the instance out. The kernel releases it when the process ends, however that happens.
 func Lock(dir string) (unlock func(), err error) {
@@ -24,7 +24,7 @@ func Lock(dir string) (unlock func(), err error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, ErrLocked
+			return nil, errLocked
 		}
 		return nil, err
 	}
@@ -35,7 +35,7 @@ func Lock(dir string) (unlock func(), err error) {
 func WaitForLock(ctx context.Context, dir string) (unlock func(), err error) {
 	for {
 		unlock, err := Lock(dir)
-		if !errors.Is(err, ErrLocked) {
+		if !errors.Is(err, errLocked) {
 			return unlock, err
 		}
 		select {

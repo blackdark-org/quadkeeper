@@ -66,13 +66,13 @@ func Mode(f component.File) os.FileMode {
 	return 0o644
 }
 
-// WriteFiles writes files below root, which only the user can enter. Inside, other users must be able to read:
+// writeFiles writes files below root, which only the user can enter. Inside, other users must be able to read:
 // a container that runs as one of them mounts these files.
-func WriteFiles(root string, files []component.File) error {
+func writeFiles(root string, files []component.File) error {
 	return writeAll(root, files, WriteFile)
 }
 
-// InstallFiles is WriteFiles for files that can be restored from a saved version. A kill leaves no partial file,
+// InstallFiles is writeFiles for files that can be restored from a saved version. A kill leaves no partial file,
 // but nothing waits for the disk.
 func InstallFiles(root string, files []component.File) error {
 	return writeAll(root, files, func(path string, data []byte, mode os.FileMode) error {
@@ -80,7 +80,7 @@ func InstallFiles(root string, files []component.File) error {
 	})
 }
 
-// WriteTemporary is WriteFiles without protection against a power cut, which makes it much faster.
+// WriteTemporary is writeFiles without protection against a power cut, which makes it much faster.
 func WriteTemporary(root string, files []component.File) error {
 	return writeAll(root, files, os.WriteFile)
 }

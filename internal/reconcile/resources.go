@@ -71,7 +71,7 @@ func (p *run) noteDisplaced(ctx context.Context, name string) error {
 		if other == name || f.Installed == nil {
 			continue
 		}
-		units := running(f.Installed.Units)
+		units := managed(f.Installed.Units)
 		statuses, err := p.Systemd.Show(ctx, names(units)...)
 		if err != nil {
 			return err

@@ -39,7 +39,7 @@ func (p *run) confirm(ctx context.Context) error {
 		if facts.Installed.Boot != p.boot {
 			return p.checkAgain(ctx, name)
 		}
-		units := running(facts.Installed.Units)
+		units := managed(facts.Installed.Units)
 		statuses, health, err := p.observe(ctx, units)
 		if err != nil {
 			return err

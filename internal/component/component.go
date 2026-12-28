@@ -22,7 +22,7 @@ const (
 )
 
 type File struct {
-	// Path is relative to the component. Podman secrets have one as well, see SecretPath.
+	// Path is relative to the component. Podman secrets have one as well, see secretPath.
 	Path string
 	Exec bool
 	Data []byte
@@ -50,9 +50,9 @@ const (
 
 const secretDir = ".podman-secrets"
 
-// SecretPath is where a component keeps the value of a Podman secret among its files, so that a secret is saved,
+// secretPath is where a component keeps the value of a Podman secret among its files, so that a secret is saved,
 // compared and rolled back like any other file.
-func SecretPath(name string) string { return secretDir + "/" + name }
+func secretPath(name string) string { return secretDir + "/" + name }
 
 // Podman refuses secrets of this size and above.
 const maxSecretSize = 512000
@@ -102,7 +102,7 @@ func (c *Component) addSecrets(secret func(key string) ([]byte, error)) string {
 		if len(value) == 0 || len(value) >= maxSecretSize {
 			return fmt.Sprintf("podman_secrets: %s has %d bytes; Podman accepts 1 to %d", name, len(value), maxSecretSize-1)
 		}
-		c.Files = append(c.Files, File{Path: SecretPath(name), Data: value})
+		c.Files = append(c.Files, File{Path: secretPath(name), Data: value})
 	}
 	return ""
 }
@@ -179,7 +179,6 @@ func (c Component) File(p string) (File, bool) {
 	return c.Files[i], true
 }
 
-// Paths returns the paths of all files.
 func (c Component) Paths() []string {
 	paths := make([]string, len(c.Files))
 	for i, f := range c.Files {
