@@ -97,9 +97,13 @@ jobs:
 
   e2e:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--')
+    if: github.event_name == 'workflow_dispatch' || inputs.ref != '' || startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [fedora, debian]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,6 +122,8 @@ jobs:
           key: go-${{ runner.os }}-${{ hashFiles('go.sum', 'mise.toml') }}
           restore-keys: go-${{ runner.os }}-
       - run: mise run e2e
+        env:
+          E2E_OS: ${{ matrix.os }}
 
   lint:
     needs: changes
