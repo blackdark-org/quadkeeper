@@ -1,0 +1,176 @@
+// Package cli is the command line of quadkeeper.
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"text/tabwriter"
+	"time"
+
+	"github.com/blackdark-org/quadkeeper/internal/gitrepo"
+	"github.com/blackdark-org/quadkeeper/internal/host"
+	"github.com/blackdark-org/quadkeeper/internal/reconcile"
+)
+
+const usage = `quadkeeper keeps the Podman services of this user in line with a Git repository.
+
+Usage:
+  quadkeeper run --repo <path> [--allow-empty]
+  quadkeeper status [--json]
+
+Both exit with 1 when a component needs attention.
+`
+
+const (
+	exitOK        = 0
+	exitAttention = 1
+	exitUsage     = 2
+)
+
+// Main runs one command and returns the exit code.
+func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return exitUsage
+	}
+	switch args[0] {
+	case "run":
+		return runCommand(ctx, args[1:], stdout, stderr)
+	case "status":
+		return statusCommand(ctx, args[1:], stdout, stderr)
+	case "help", "-h", "--help":
+		fmt.Fprint(stdout, usage)
+		return exitOK
+	default:
+		fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
+		return exitUsage
+	}
+}
+
+func runCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	flags := newFlags("run", stderr)
+	repo := flags.String("repo", "", "path of a local Git repository")
+	allowEmpty := flags.Bool("allow-empty", false, "remove all components when Git has none")
+	if code, ok := parse(flags, args); !ok {
+		return code
+	}
+	if *repo == "" {
+		fmt.Fprintln(stderr, "run: --repo is required")
+		return exitUsage
+	}
+	snapshot, err := gitrepo.ReadLocal(*repo)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	runner, err := newRunner(stdout)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if err := runner.Run(ctx, snapshot, reconcile.Options{AllowEmpty: *allowEmpty}); err != nil {
+		return fail(stderr, err)
+	}
+	status, err := runner.Status(ctx)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	return exitCode(status)
+}
+
+func statusCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	flags := newFlags("status", stderr)
+	asJSON := flags.Bool("json", false, "print JSON")
+	if code, ok := parse(flags, args); !ok {
+		return code
+	}
+	runner, err := newRunner(stdout)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	status, err := runner.Status(ctx)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if *asJSON {
+		encoder := json.NewEncoder(stdout)
+		encoder.SetIndent("", "  ")
+		err = encoder.Encode(status)
+	} else {
+		err = printStatus(stdout, status)
+	}
+	if err != nil {
+		return fail(stderr, err)
+	}
+	return exitCode(status)
+}
+
+func newFlags(name string, stderr io.Writer) *flag.FlagSet {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	return flags
+}
+
+func parse(flags *flag.FlagSet, args []string) (code int, ok bool) {
+	switch err := flags.Parse(args); {
+	case errors.Is(err, flag.ErrHelp):
+		return exitOK, false
+	case err != nil:
+		return exitUsage, false
+	case flags.NArg() > 0:
+		fmt.Fprintf(flags.Output(), "%s: unexpected argument %q\n", flags.Name(), flags.Arg(0))
+		return exitUsage, false
+	}
+	return exitOK, true
+}
+
+func newRunner(log io.Writer) (*reconcile.Runner, error) {
+	user, paths, err := host.Current()
+	if err != nil {
+		return nil, err
+	}
+	return &reconcile.Runner{
+		Systemd:      host.Systemd{User: user},
+		Podman:       host.Podman{},
+		Quadlet:      host.Quadlet{User: user},
+		Paths:        paths,
+		User:         user.Name,
+		StartTimeout: 5 * time.Minute,
+		Now:          time.Now,
+		Sleep:        time.Sleep,
+		Log:          func(format string, args ...any) { fmt.Fprintf(log, format+"\n", args...) },
+	}, nil
+}
+
+func printStatus(w io.Writer, status reconcile.Status) error {
+	if len(status.Components) == 0 {
+		_, err := fmt.Fprintln(w, "no components")
+		return err
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "COMPONENT\tSTATE\tCOMMIT\tRUNNING\tREASON")
+	for _, c := range status.Components {
+		running := 0
+		for _, s := range c.Services {
+			if s.Running {
+				running++
+			}
+		}
+		fmt.Fprintf(table, "%s\t%s\t%.8s\t%d/%d\t%s\n", c.Name, c.State, c.Commit, running, len(c.Services), c.Reason)
+	}
+	return table.Flush()
+}
+
+func exitCode(status reconcile.Status) int {
+	if status.NeedsAttention() {
+		return exitAttention
+	}
+	return exitOK
+}
+
+func fail(stderr io.Writer, err error) int {
+	fmt.Fprintln(stderr, "error:", err)
+	return exitAttention
+}

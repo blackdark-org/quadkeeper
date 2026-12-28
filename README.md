@@ -13,7 +13,7 @@ One binary per host, rootless or root. No Kubernetes, no central server.
 </div>
 
 > [!NOTE]
-> quadkeeper is in the design stage. There is nothing to install yet.
+> quadkeeper is a prototype. It installs components from a local Git repository, but cannot roll back yet. Do not use it for real services.
 
 ## Why
 

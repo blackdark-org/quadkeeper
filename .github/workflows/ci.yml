@@ -79,6 +79,21 @@ jobs:
           cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
       - run: mise run check
 
+  e2e:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.changes.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          cache_save: false
+      - run: mise run e2e
+
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
@@ -88,7 +103,7 @@ jobs:
 
   check:
     if: always()
-    needs: [changes, app, lint]
+    needs: [changes, app, e2e, lint]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

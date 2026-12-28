@@ -1,0 +1,176 @@
+//go:build e2e
+
+// Package e2e checks quadkeeper against real systemd and Podman. Behaviour that the simulated host can show
+// belongs in internal/reconcile; a test here proves that the simulation is right.
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
+)
+
+var isRoot = os.Getuid() == 0
+
+func TestMain(m *testing.M) {
+	if !isRoot {
+		_ = os.Setenv("XDG_RUNTIME_DIR", fmt.Sprintf("/run/user/%d", os.Getuid()))
+	}
+	os.Exit(m.Run())
+}
+
+type instance struct {
+	testing.TB
+	repo string
+	git  *git.Repository
+}
+
+func newInstance(t testing.TB) *instance {
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := &instance{t, dir, repo}
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log(i.command("systemctl", i.user("list-units", "--all", "--no-legend", "--plain", "e2e*")...))
+			t.Log(i.command("journalctl", i.user("--no-pager", "--lines=25", "--output=cat")...))
+		}
+		i.commit(nil)
+		i.run("--allow-empty")
+	})
+	return i
+}
+
+// commit replaces the whole content of components/.
+func (i *instance) commit(files map[string]string) {
+	i.Helper()
+	root := filepath.Join(i.repo, "components")
+	if err := os.RemoveAll(root); err != nil {
+		i.Fatal(err)
+	}
+	for path, content := range files {
+		target := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			i.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+			i.Fatal(err)
+		}
+	}
+	tree, err := i.git.Worktree()
+	if err != nil {
+		i.Fatal(err)
+	}
+	if err := tree.AddWithOptions(&git.AddOptions{All: true}); err != nil {
+		i.Fatal(err)
+	}
+	if _, err := tree.Commit("test", &git.CommitOptions{AllowEmptyCommits: true, Author: &object.Signature{Name: "e2e", When: time.Now()}}); err != nil {
+		i.Fatal(err)
+	}
+}
+
+// run returns the output of a run and whether it reported that everything is fine.
+func (i *instance) run(args ...string) (string, bool) {
+	out, err := exec.Command("quadkeeper", append([]string{"run", "--repo", i.repo}, args...)...).CombinedOutput()
+	i.Logf("run %v: %s", args, out)
+	return string(out), err == nil
+}
+
+func (i *instance) mustRun() {
+	i.Helper()
+	if out, ok := i.run(); !ok {
+		i.Fatalf("run failed: %s", out)
+	}
+}
+
+func (i *instance) reason(component string) string {
+	out, _ := exec.Command("quadkeeper", "status", "--json").Output()
+	var status struct {
+		Components []struct{ Name, State, Reason string }
+	}
+	if err := json.Unmarshal(out, &status); err != nil {
+		i.Fatalf("status: %v: %s", err, out)
+	}
+	for _, c := range status.Components {
+		if c.Name == component {
+			return c.State + ": " + c.Reason
+		}
+	}
+	return ""
+}
+
+func (i *instance) user(args ...string) []string {
+	if isRoot {
+		return args
+	}
+	return append([]string{"--user"}, args...)
+}
+
+func (i *instance) command(name string, args ...string) string {
+	out, _ := exec.Command(name, args...).CombinedOutput()
+	return strings.TrimSpace(string(out))
+}
+
+func (i *instance) property(unit, property string) string {
+	return i.command("systemctl", i.user("show", "--value", "--property="+property, unit)...)
+}
+
+func (i *instance) expect(what, got, want string) {
+	i.Helper()
+	if got != want {
+		i.Errorf("%s: got %q, want %q", what, got, want)
+	}
+}
+
+func (i *instance) expectContains(what, got, want string) {
+	i.Helper()
+	if !strings.Contains(got, want) {
+		i.Errorf("%s: %q does not contain %q", what, got, want)
+	}
+}
+
+// startRegistry serves the image in /image under every name and tag.
+func startRegistry(t testing.TB) (address string, stop func()) {
+	var index struct {
+		Manifests []struct{ MediaType, Digest string }
+	}
+	data, err := os.ReadFile("/image/index.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &index); err != nil {
+		t.Fatal(err)
+	}
+	manifest := index.Manifests[0]
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		digest := r.URL.Path[strings.LastIndexByte(r.URL.Path, '/')+1:]
+		if strings.Contains(r.URL.Path, "/manifests/") {
+			digest = manifest.Digest
+			w.Header().Set("Content-Type", manifest.MediaType)
+			w.Header().Set("Docker-Content-Digest", digest)
+		}
+		if digest == "" {
+			return // the client asks whether this is a registry
+		}
+		http.ServeFile(w, r, "/image/blobs/"+strings.Replace(digest, ":", "/", 1))
+	})}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	return listener.Addr().String(), func() { _ = server.Close() }
+}

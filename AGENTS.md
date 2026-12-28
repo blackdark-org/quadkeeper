@@ -7,7 +7,11 @@ GitOps for Podman Quadlet on single hosts: installs files from Git, checks healt
 `mise run check` green before every commit.
 Change or remove a test only when the request changes its contract; otherwise ask before weakening, skipping, or removing it. Take expected values from `docs/design.md`, not the implementation. Report skipped or partial runs as such.
 
-Recovery behaviour is tested against real systemd and Podman in a container. A mock of either proves nothing about it.
+Tests, in this order:
+- `internal/reconcile`: a whole run against real files and the simulated host in `internal/hosttest`. New behaviour starts here.
+- `mise run e2e` (seconds, needs Docker): real systemd and Podman, root and rootless. Run it after changing `internal/host`, `internal/hosttest` or how units are started, stopped or validated. CI runs it only on `release-please--*` branches and by hand.
+- Unsure what systemd or Podman does: find out end to end, then make `internal/hosttest` behave the same and test there. An end-to-end failure that no unit test shows means the simulation is wrong; fix that first.
+- Keep an end-to-end test only for what the simulation assumes. Delete tests that another one covers.
 
 CI time is a cost: after touching `.github/workflows/`, deps or the build, check the run's job timings.
 New slow step → cache it (main saves, PRs restore, key on the lockfile), skip it by path, or run jobs in parallel. Pattern: https://github.com/BlackDark/agent-presets/blob/main/snippets/ci.yml
@@ -16,7 +20,7 @@ New slow step → cache it (main saves, PRs restore, key on the lockfile), skip 
 
 Presets: https://github.com/BlackDark/agent-presets (aligned 2026-12-28; read `stack/core.md` or the relevant preset when choosing a new library/pattern or when asked to align with presets; bump the date after aligning).
 Deviations: Go instead of Rust, GPL-3.0 instead of MIT: both because Materia code is reused (`docs/adr/0001`).
-Own code instead of a library: none.
+Own code instead of a library: the unit file parser (`internal/unitfile`), because go-systemd rejects lines over 2048 bytes, which systemd accepts.
 
 ## Map
 

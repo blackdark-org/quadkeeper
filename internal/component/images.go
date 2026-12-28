@@ -1,0 +1,88 @@
+package component
+
+import (
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/blackdark-org/quadkeeper/internal/unitfile"
+)
+
+// Image is an image that a container of the component runs.
+type Image struct {
+	// Reference is what the unit names, with a tag or a digest.
+	Reference string
+	// Options are the entries of the .image file that say how to download it.
+	Options unitfile.File
+	// Containers are the paths of the .container files that use it.
+	Containers []string
+	// LocalOnly is set when a container forbids downloads.
+	LocalOnly bool
+}
+
+// Images lists the images of all containers. all holds every component, because an .image file may belong to another one.
+func (c Component) Images(all []Component) ([]Image, error) {
+	var images []Image
+	for _, f := range c.Files {
+		if Classify(f.Path) != Quadlet || path.Ext(f.Path) != ".container" {
+			continue
+		}
+		unit, err := c.quadlet(f.Path)
+		if err != nil {
+			return nil, &FileError{f.Path, err}
+		}
+		image := Image{Reference: unit.Last("Container", "Image"), LocalOnly: unit.Last("Container", "Pull") == "never"}
+		if strings.HasSuffix(image.Reference, ".image") {
+			image.Options = findImageFile(image.Reference, append([]Component{c}, all...))
+			image.Reference = image.Options.Last("Image", "Image")
+		}
+		if image.Reference == "" {
+			continue
+		}
+		i := slices.IndexFunc(images, func(other Image) bool { return other.Reference == image.Reference })
+		if i < 0 {
+			images = append(images, image)
+			i = len(images) - 1
+		}
+		images[i].Containers = append(images[i].Containers, f.Path)
+	}
+	return images, nil
+}
+
+func findImageFile(name string, components []Component) unitfile.File {
+	for _, c := range components {
+		for _, f := range c.Files {
+			if Classify(f.Path) == Quadlet && path.Base(f.Path) == name {
+				if unit, err := c.quadlet(f.Path); err == nil {
+					return unit
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (c Component) quadlet(source string) (unitfile.File, error) {
+	f, _ := c.File(source)
+	return c.merge(f.Data, source+".d")
+}
+
+func HasDigest(reference string) bool { return strings.Contains(reference, "@") }
+
+// Pinned returns the component with a drop-in for each container whose image is only named by tag.
+func (c Component) Pinned(images []Image, digests map[string]string) Component {
+	files := slices.Clone(c.Files)
+	for _, image := range images {
+		if HasDigest(image.Reference) {
+			continue
+		}
+		for _, container := range image.Containers {
+			files = append(files, File{
+				Path: container + ".d/" + pinFile,
+				Data: []byte("[Container]\nImage=" + digests[image.Reference] + "\n"),
+			})
+		}
+	}
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	return Component{Name: c.Name, Files: files}
+}

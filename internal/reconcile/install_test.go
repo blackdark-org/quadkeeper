@@ -1,0 +1,225 @@
+package reconcile_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/blackdark-org/quadkeeper/internal/state"
+)
+
+func TestInstallsAndLeavesUnchangedComponentsAlone(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r := repo{"web/web.container": container("app:1", "Volume=./conf:/conf"), "web/conf/a": "x", "db/db.container": container("db:1")}
+
+	w.apply(r)
+	w.apply(r)
+
+	w.expectState("web", state.Ready, "")
+	w.expectState("db", state.Ready, "")
+	w.expectStarts(map[string]int{"web.service": 1, "db.service": 1})
+	if data, err := os.ReadFile(w.quadletFile("web/conf/a")); err != nil || string(data) != "x" {
+		t.Errorf("config file: %q, %v", data, err)
+	}
+}
+
+func TestRestartsOnlyWhatAChangeAffects(t *testing.T) {
+	t.Parallel()
+	base := repo{
+		"web/web.container":     container("app:1", "Volume=./conf:/conf:ro", "Pod=web.pod"),
+		"web/web.pod":           "[Pod]\n",
+		"web/worker.container":  container("app:1", "EnvironmentFile=./worker.env"),
+		"web/worker.env":        "A=1",
+		"web/conf/nginx/a.conf": "1",
+		"web/confidential":      "1",
+		"web/tool.service":      "[Service]\nExecStart=/bin/tool\n",
+	}
+	units := []string{"web.service", "web-pod.service", "worker.service", "tool.service"}
+	tests := map[string]struct {
+		change   repo
+		restarts []string
+	}{
+		"the unit itself":              {repo{"web/worker.container": container("app:2")}, []string{"worker.service"}},
+		"a file in a mounted folder":   {repo{"web/conf/nginx/a.conf": "2"}, []string{"web.service"}},
+		"a new file in that folder":    {repo{"web/conf/new": "2"}, []string{"web.service"}},
+		"a file with a similar name":   {repo{"web/confidential": "2"}, nil},
+		"an env file":                  {repo{"web/worker.env": "A=2"}, []string{"worker.service"}},
+		"a Quadlet drop-in":            {repo{"web/worker.container.d/x.conf": "[Container]\nExec=y\n"}, []string{"worker.service"}},
+		"a systemd drop-in":            {repo{"web/worker.service.d/x.conf": "[Service]\nNice=5\n"}, []string{"worker.service"}},
+		"a plain unit":                 {repo{"web/tool.service": "[Service]\nExecStart=/bin/tool2\n"}, []string{"tool.service"}},
+		"a pod and with it its member": {repo{"web/web.pod": "[Pod]\nPodName=x\n"}, []string{"web-pod.service", "web.service"}},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			w.apply(base)
+			w.apply(base.with(test.change))
+			want := map[string]int{}
+			for _, unit := range units {
+				want[unit] = 1
+			}
+			for _, unit := range test.restarts {
+				want[unit] = 2
+			}
+			w.expectStarts(want)
+			w.expectState("web", state.Ready, "")
+		})
+	}
+}
+
+func TestJobsAreInstalledButNotRun(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.apply(repo{
+		"jobs/backup.container":  container("app:1"),
+		"jobs/backup.timer":      "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n",
+		"jobs/migrate.container": container("app:1", "[Service]", "Type=oneshot"),
+		"jobs/once.service":      "[Service]\nType=oneshot\nExecStart=/bin/x\n",
+		"jobs/other.service":     "[Service]\nExecStart=/bin/x\n",
+		"jobs/nightly.timer":     "[Timer]\nOnCalendar=daily\nUnit=other.service\n",
+	})
+	w.expectState("jobs", state.Ready, "")
+	w.expectStarts(map[string]int{
+		"backup.timer": 1, "nightly.timer": 1,
+		"backup.service": 0, "migrate.service": 0, "once.service": 0, "other.service": 0,
+	})
+	if !w.host.Enabled("backup.timer") || w.host.Enabled("nightly.timer") {
+		t.Error("only the timer with an [Install] section should be enabled")
+	}
+}
+
+func TestStartsNetworksAndVolumesButNotImages(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.apply(repo{"shared/n.network": "[Network]\n", "shared/v.volume": "[Volume]\n", "shared/app.image": "[Image]\nImage=reg.example/app:1\n"})
+	w.expectState("shared", state.Ready, "")
+	w.expectStarts(map[string]int{"n-network.service": 1, "v-volume.service": 1, "app-image.service": 0})
+}
+
+func TestPinsImagesByDigest(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r := repo{
+		"web/web.container":   container("app:1"),
+		"web/via.container":   "[Container]\nImage=shared.image\n",
+		"web/env":             "1",
+		"images/shared.image": "[Image]\nImage=reg.example/db:1\n",
+	}
+	w.apply(r)
+	if got := w.host.Running("web.service"); !strings.Contains(got, "Image=reg.example/app@sha256:app1") {
+		t.Errorf("web runs %s", got)
+	}
+	if got := w.host.Running("via.service"); !strings.Contains(got, "Image=reg.example/db@sha256:db1") {
+		t.Errorf("via runs %s", got)
+	}
+
+	w.host.Registry["reg.example/app:1"] = "sha256:moved"
+	w.host.Local["reg.example/app:1"] = "sha256:moved"
+	w.host.Registry["reg.example/app:2"] = "sha256:app1" // the old image stays available by digest
+	w.host.Local["reg.example/app:2"] = "sha256:app1"
+	pulls := len(w.host.Pulls)
+	w.apply(r.with(repo{"web/env": "2"}))
+	w.expectStarts(map[string]int{"web.service": 1})
+	if len(w.host.Pulls) != pulls {
+		t.Errorf("an unrelated change downloaded %v", w.host.Pulls[pulls:])
+	}
+}
+
+func TestMissingImageChangesNothing(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r := repo{"web/web.container": container("app:1"), "db/db.container": container("db:1")}
+	w.apply(r)
+	w.apply(r.with(repo{"web/web.container": container("gone:1"), "db/db.container": container("db:1", "Exec=new")}))
+	w.expectState("web", state.Pending, "reg.example/gone:1: manifest unknown")
+	w.expectState("db", state.Ready, "")
+	w.expectStarts(map[string]int{"web.service": 1, "db.service": 2})
+
+	w.host.Registry["reg.example/gone:1"] = "sha256:back"
+	w.apply(r.with(repo{"web/web.container": container("gone:1")}))
+	w.expectState("web", state.Ready, "")
+}
+
+func TestServiceThatDoesNotStartIsHeldAndNotRetried(t *testing.T) {
+	t.Parallel()
+	for name, breakIt := range map[string]func(*world){
+		"failed (exit-code)":        func(w *world) { w.host.Broken["web.service"] = true },
+		"did not start within 1m0s": func(w *world) { w.host.Hanging["web.service"] = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			breakIt(w)
+			r := repo{"web/web.container": container("app:1")}
+			w.apply(r)
+			w.apply(r)
+			w.expectState("web", state.Held, name)
+			w.expectStarts(map[string]int{"web.service": 1})
+		})
+	}
+}
+
+func TestUnitsWithInstallSectionFollowTheirChanges(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r := repo{"web/a.service": "[Service]\nExecStart=/bin/a\n[Install]\nWantedBy=default.target\n"}
+	w.apply(r)
+	if !w.host.Enabled("a.service") {
+		t.Error("not enabled")
+	}
+	w.apply(repo{"web/a.service": "[Service]\nExecStart=/bin/a\n"})
+	if w.host.Enabled("a.service") {
+		t.Error("still enabled without an [Install] section")
+	}
+}
+
+func TestBrokenUpdateIsNotMistakenForTheOldService(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r := repo{"web/web.container": container("app:1")}
+	w.apply(r)
+	w.host.Broken["web.service"] = true
+	w.apply(r.with(repo{"web/web.container": container("app:2")}))
+	w.expectState("web", state.Held, "web.service failed")
+}
+
+func TestNewTagIsDownloadedEvenIfAnOldCopyIsOnTheHost(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.host.Local["reg.example/app:1"] = "sha256:stale"
+	w.apply(repo{"web/web.container": container("app:1")})
+	if got := w.host.Running("web.service"); !strings.Contains(got, "@sha256:app1") {
+		t.Errorf("web runs %s", got)
+	}
+}
+
+func TestPullNeverUsesOnlyLocalImages(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r := repo{"web/web.container": container("app:1", "Pull=never")}
+	w.apply(r)
+	w.expectState("web", state.Pending, "Pull=never")
+	w.host.Local["reg.example/app:1"] = "sha256:local"
+	w.apply(r)
+	w.expectState("web", state.Ready, "")
+	if len(w.host.Pulls) > 0 {
+		t.Errorf("downloaded %v", w.host.Pulls)
+	}
+}
+
+func TestStoppedServiceNeedsAttention(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.apply(repo{"web/web.container": container("app:1")})
+	for _, running := range []bool{true, false} {
+		if !running {
+			_ = w.host.Stop(t.Context(), "web.service")
+		}
+		status, err := w.runner.Status(t.Context())
+		if err != nil || status.NeedsAttention() == running {
+			t.Errorf("service running: %t, needs attention: %t, %v", running, status.NeedsAttention(), err)
+		}
+	}
+}

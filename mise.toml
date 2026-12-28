@@ -10,5 +10,14 @@ files=$(gofmt -l .)
 test -z "$files" || { echo "gofmt: $files"; exit 1; }
 go mod tidy -diff
 go vet ./...
+go vet -tags e2e ./e2e
 go test ./...
 """
+
+[tasks.e2e]
+description = "End-to-end tests in a container with systemd and Podman (needs Docker)"
+run = "e2e/run.sh"
+
+[tasks.bench]
+description = "A run without changes over 50 containers (needs Docker)"
+run = "e2e/run.sh -test.run '^$' -test.bench . -test.benchtime 5x"

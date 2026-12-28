@@ -1,11 +1,16 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/blackdark-org/quadkeeper/internal/cli"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "quadkeeper is in the design stage and does nothing yet")
-	os.Exit(1)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(cli.Main(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }

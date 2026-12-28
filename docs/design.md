@@ -1,6 +1,6 @@
 # Design
 
-Status: accepted 2026-12-28. No code yet; the prototype comes first and can still change this.
+Status: accepted 2026-12-28. The [prototype](#prototype) is being built and can still change this.
 
 quadkeeper keeps the Podman services on a Linux host in line with a Git repository. It installs Quadlet files and systemd units, checks that updated services are healthy, and puts the last good version back when they are not. Terms are defined in [GLOSSARY.md](../GLOSSARY.md). How this differs from existing tools: [comparison.md](comparison.md).
 
@@ -94,6 +94,9 @@ The rendered files of all components go to a private staging directory. Podman's
 - The generator still writes the valid units when one file is broken, so one invalid component does not affect the others.
 - It ignores plain units and gives no error for them, and prints no message when it writes to a directory. The message comes from a second call with `--dryrun`. Its standard output, the generated units, is not needed and is thrown away.
 - `systemd-analyze verify` rejects a unit whose program does not exist. On a host that is right. `validate` in CI reports it as a warning, because the program may exist only on the host.
+- When a component is rejected, the others are checked against its installed version, because that is what stays on the host.
+- Quadlet files can refer to other Quadlet files in the repository, not to ones that were installed by other means.
+- A drop-in must belong to a unit of the same component. One that would apply to every container, such as `container.d/x.conf`, makes the component invalid.
 - The generator is `/usr/libexec/podman/quadlet` or `/usr/lib/podman/quadlet`, depending on the distribution.
 
 ### Interruptions
@@ -112,7 +115,7 @@ The state file is written to a temporary file, synced and renamed. If it cannot 
 | Network or volume unit | it is active | its unit fails |
 | Timer | it is active | its unit fails |
 
-A one-shot job is a plain service or a container with `Type=oneshot`. Quadlet also generates one-shot units for networks and volumes; those are started like any other service.
+A one-shot job is a plain service or a container with `Type=oneshot`, or any service that a timer, path or socket of its component starts. So a backup container with a timer does not run when it is installed. Quadlet also generates one-shot units for networks and volumes; those are started like any other service.
 
 The unit generated from an `.image` file is not treated as a service: quadkeeper never starts, restarts or checks it, and only reads the file for its image reference and download options. systemd still starts it when a volume needs it.
 
@@ -289,6 +292,8 @@ It must pass these cases rootless and as root, in a systemd container with Podma
 11. A bad commit is reverted: after a rollback the component is ready again without a restart; after a hold or a failed rollback the good version is installed. An invalid commit in between does not bring the failed version back.
 12. Files are edited and services stopped by hand, in each state: files return to the installed version and stopped services run again; held and suspended components are left alone. An unconfirmed version with a stopped service is rolled back.
 13. The tag of the last good image points to another image: a rollback and a restart both run the old one.
+
+Most of these cases run as unit tests against a simulated host. The end-to-end tests in the container check that systemd and Podman behave like the simulation.
 
 A separate benchmark checks 50 services without changes in under 2 seconds on a developer machine. It is not a CI test, because shared CI machines vary too much.
 
