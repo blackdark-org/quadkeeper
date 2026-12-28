@@ -1,6 +1,9 @@
 package state
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestStatus(t *testing.T) {
 	passed := func(v string) *Installation { return &Installation{Version: v, Passed: true} }
@@ -60,5 +63,23 @@ func TestHistoryIsLimited(t *testing.T) {
 	c.Record(Record{Result: Failed})
 	if len(c.History) != maxHistory || c.History[maxHistory-1].Result != Failed || c.Counts.Updates != maxHistory+5 {
 		t.Errorf("got %d records and %+v", len(c.History), c.Counts)
+	}
+}
+
+// Version 0.2.0 saved every change of a component.
+func TestQueueReplacesAllEarlierChangesOfAComponent(t *testing.T) {
+	unconfirmed, rolledBack, ready := Condition{Status: Unconfirmed}, Condition{Status: RolledBack}, Condition{Status: Ready}
+	db := Change{Component: "db", Now: ready}
+	waiting := []Change{
+		{Component: "web", Now: unconfirmed},
+		{Component: "web", Previous: &unconfirmed, Now: rolledBack},
+		db,
+		{Component: "web", Previous: &rolledBack, Now: unconfirmed},
+	}
+
+	got := Queue(waiting, Change{Component: "web", Previous: &unconfirmed, Now: ready})
+
+	if want := []Change{db, {Component: "web", Previous: &rolledBack, Now: ready}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

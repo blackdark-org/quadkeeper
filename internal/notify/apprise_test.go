@@ -19,7 +19,7 @@ var (
 	updated  = state.Change{Component: "db", Previous: &ready, Now: state.Condition{Status: state.Unconfirmed}}
 	rolled   = state.Change{Component: "web", Previous: &ready, Now: back}
 	broken   = state.Change{Component: "db", Previous: &ready, Now: state.Condition{Status: state.Ready, Problems: []string{"db.service is unhealthy"}}}
-	failing  = state.Change{Now: state.Condition{Status: state.RunsFail, Reason: "a *b*\n`c` d"}}
+	failing  = state.Change{Now: state.Condition{Status: state.RunsFail, Reason: "a *b*\n`c` d", Problems: []string{" "}}}
 	repaired = state.Change{Component: "web", Previous: &back, Now: ready}
 )
 
@@ -71,6 +71,9 @@ func TestCommitPage(t *testing.T) {
 		"ssh://git@codeberg.org:22/me/services.git":  "https://codeberg.org/me/services/commit/c0ffee",
 		"https://me:hunter2@github.com/me/services/": "https://github.com/me/services/commit/c0ffee",
 		"ssh://git@git.example.org:2222/me/services": "",
+		"git@GitHub.com:/me/services.git":            "https://github.com/me/services/commit/c0ffee",
+		"file://github.com/me/services":              "",
+		"https://github.com/me":                      "",
 		"/srv/git/services":                          "",
 	} {
 		if got := commitPage(repository, "c0ffee"); got != want {

@@ -3,7 +3,6 @@ package notify
 import (
 	"cmp"
 	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,7 +30,7 @@ func (a Apprise) compose(changes []state.Change) message {
 			body.WriteString(" · " + a.commit(c.Now.Commit))
 		}
 		for _, detail := range append([]string{c.Now.Reason}, c.Now.Problems...) {
-			if detail != "" {
+			if strings.TrimSpace(detail) != "" {
 				body.WriteString("\n  - " + code(shorten(detail)))
 			}
 		}
@@ -125,19 +124,19 @@ func (a Apprise) commit(id string) string {
 	return short
 }
 
-var scpAddress = regexp.MustCompile(`^(?:[^@/]+@)?([^:/]+):([^/].*)$`)
+// remoteAddress finds the host and the path in https://host/path, ssh://git@host:22/path and git@host:path.
+var remoteAddress = regexp.MustCompile(`^(?:(?:https?|ssh)://)?(?:[^@/]+@)?([^:/]+)(?::\d+/|[:/])/*([^/]+/.+?)(?:\.git)?/*$`)
 
 // commitPage is empty for hosts whose web pages are unknown.
 func commitPage(repository, id string) string {
-	host, path := "", ""
-	if m := scpAddress.FindStringSubmatch(repository); m != nil {
-		host, path = m[1], m[2]
-	} else if u, err := url.Parse(repository); err == nil {
-		host, path = u.Hostname(), u.Path
+	m := remoteAddress.FindStringSubmatch(repository)
+	if m == nil {
+		return ""
 	}
+	host, path := strings.ToLower(m[1]), m[2]
 	infix, known := map[string]string{"github.com": "/commit/", "gitlab.com": "/-/commit/", "codeberg.org": "/commit/"}[host]
 	if !known {
 		return ""
 	}
-	return "https://" + host + "/" + strings.TrimSuffix(strings.Trim(path, "/"), ".git") + infix + id
+	return "https://" + host + "/" + path + infix + id
 }
