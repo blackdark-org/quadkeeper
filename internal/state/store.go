@@ -25,6 +25,16 @@ type State struct {
 	// FetchError is why Commit may not be the newest one.
 	FetchError string    `json:"fetch_error,omitempty"`
 	LastRun    time.Time `json:"last_run,omitzero"`
+	// Duration is how long the last run took, and Errors are problems it had besides the states of components.
+	Duration time.Duration `json:"duration,omitempty"`
+	Errors   []string      `json:"errors,omitempty"`
+	// FetchFailsSince is zero while fetching works.
+	FetchFailsSince time.Time `json:"fetch_fails_since,omitzero"`
+	// RunsFail is set once it was reported that something is wrong with the runs themselves.
+	RunsFail bool `json:"runs_fail,omitempty"`
+	// Unsent are changes that still have to be sent as notifications, and Refusals counts how often that was refused.
+	Unsent   []Change `json:"unsent,omitempty"`
+	Refusals int      `json:"refusals,omitempty"`
 	// KeepsImages is set while there may be containers that keep images from being pruned.
 	KeepsImages bool                  `json:"keeps_images,omitempty"`
 	Components  map[string]*Component `json:"components"`

@@ -3,8 +3,14 @@
 package e2e
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -329,31 +335,93 @@ func TestRollbackAfterPruneWithoutRegistry(t *testing.T) {
 	i.expect("protected images after the rollback", keepers(), "")
 }
 
+// installPackaged installs units from packaging with a settings file.
+func (i *instance) installPackaged(settings string, names ...string) {
+	units, config, packaged := "/etc/systemd/system/", "/etc/quadkeeper", "/usr/local/bin/systemd/system/"
+	if !isRoot {
+		units, config = os.Getenv("HOME")+"/.config/systemd/user/", os.Getenv("HOME")+"/.config/quadkeeper"
+		packaged = "/usr/local/bin/systemd/user/"
+	}
+	i.command("mkdir", "-p", units, config)
+	settings = "repository = \"" + i.repo + "\"\nbranch = \"master\"\nhost = \"e2e\"\n" + settings
+	if err := os.WriteFile(config+"/config.toml", []byte(settings), 0o600); err != nil {
+		i.Fatal(err)
+	}
+	for _, name := range names {
+		i.command("cp", packaged+name, units)
+	}
+	i.command("systemctl", i.user("daemon-reload")...)
+	i.Cleanup(func() {
+		for _, name := range names {
+			i.command("systemctl", i.user("disable", "--now", name)...)
+			i.command("rm", units+name)
+		}
+		i.command("rm", "-r", config)
+	})
+}
+
 // The units in packaging run quadkeeper with a settings file and a repository that has to be fetched.
 func TestTimer(t *testing.T) {
 	i := newInstance(t)
-	units, config, packaged := "/etc/systemd/system", "/etc/quadkeeper", "/usr/local/bin/systemd/system"
-	if !isRoot {
-		units, config = os.Getenv("HOME")+"/.config/systemd/user", os.Getenv("HOME")+"/.config/quadkeeper"
-		packaged = "/usr/local/bin/systemd/user"
-	}
-	i.command("mkdir", "-p", units, config)
-	i.command("cp", packaged+"/quadkeeper.service", packaged+"/quadkeeper.timer", units)
-	if err := os.WriteFile(config+"/config.toml", []byte("repository = \""+i.repo+"\"\nbranch = \"master\"\nhost = \"e2e\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		i.command("systemctl", i.user("disable", "--now", "quadkeeper.timer")...)
-		i.command("rm", "-r", units+"/quadkeeper.service", units+"/quadkeeper.timer", config)
-	})
+	metrics := t.TempDir() + "/quadkeeper.prom"
+	i.installPackaged("[metrics]\nfile = \""+metrics+"\"\n", "quadkeeper.service", "quadkeeper.timer")
 	i.commit(map[string]string{"app/component.toml": quick, "app/e2e-app.service": sleeper})
-	i.command("systemctl", i.user("daemon-reload")...)
 	i.command("systemctl", i.user("enable", "--now", "quadkeeper.timer")...)
 	i.command("systemctl", i.user("start", "quadkeeper.service")...)
 	i.expect("app", i.status("app"), "unconfirmed: ")
 	i.expect("service", i.property("e2e-app.service", "ActiveState"), "active")
 	i.expect("timer", i.property("quadkeeper.timer", "ActiveState"), "active")
 	i.expect("result", i.property("quadkeeper.service", "Result"), "success")
+	i.expectContains("metrics", i.command("cat", metrics), `component="app",state="unconfirmed"} 1`)
+}
+
+func TestServe(t *testing.T) {
+	i := newInstance(t)
+	messages := make(chan string, 10)
+	apprise := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		messages <- string(body)
+	}))
+	defer apprise.Close()
+	expectMessage := func(want string) {
+		t.Helper()
+		select {
+		case got := <-messages:
+			i.expectContains("message", got, want)
+		case <-time.After(20 * time.Second):
+			t.Fatalf("no message about %q", want)
+		}
+	}
+	address := "127.0.0.1:9853"
+	if !isRoot {
+		address = "127.0.0.1:9854"
+	}
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte("s3cret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i.installPackaged(fmt.Sprintf("[notifications]\nurl = %q\n[serve]\nlisten = %q\ninterval = \"1h\"\nwebhook_secret_file = %q\n", apprise.URL, address, secret), "quadkeeper-serve.service")
+	i.commit(map[string]string{"app/component.toml": quick, "app/e2e-app.service": sleeper})
+	i.command("systemctl", i.user("enable", "--now", "quadkeeper-serve.service")...)
+	expectMessage("app unconfirmed")
+
+	i.commit(map[string]string{"app/component.toml": quick, "app/e2e-app.service": sleeper, "bad/e2e-bad.kube": ""})
+	mac := hmac.New(sha256.New, []byte("s3cret"))
+	mac.Write([]byte("{}"))
+	request, _ := http.NewRequest(http.MethodPost, "http://"+address+"/webhook", strings.NewReader("{}"))
+	request.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	response, err := http.DefaultClient.Do(request)
+	if err != nil || response.StatusCode != http.StatusAccepted {
+		t.Fatalf("webhook: %v, %v", response, err)
+	}
+	_ = response.Body.Close()
+	expectMessage("bad: pending")
+	i.expectContains("metrics", i.command("curl", "-s", "http://"+address+"/metrics"), `component="bad",state="pending"} 1`)
+	journal := i.command("journalctl", i.user("--no-pager", "--output=cat", "--unit=quadkeeper-serve.service")...)
+	i.expectContains("journal", journal, `"msg":"state changed","component":"bad","state":"pending"`)
+	i.command("systemctl", i.user("stop", "quadkeeper-serve.service")...)
+	i.expect("result", i.property("quadkeeper-serve.service", "Result"), "success")
+	i.expect("app after the end", i.property("e2e-app.service", "ActiveState"), "active")
 }
 
 func rebootRepository() string { return filepath.Join(os.Getenv("HOME"), "reboot-test") }

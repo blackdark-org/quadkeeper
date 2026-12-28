@@ -18,9 +18,11 @@ func TestLoad(t *testing.T) {
 	for text, problem := range map[string]string{
 		"repository = \"ssh://git@example.org/x\"\nbranch = \"live\"\nhost = \"a\"\n[git]\nssh_key_file = \"/k\"": "",
 		"repo = \"x\"": "unknown key repo",
-		"repository = \"https://me:hunter2@example.org/x\"": "contains a password",
-		"[sops]\nage_key_file = \"key\"":                    "absolute path",
-		"branch = 1":                                        "config.toml",
+		"repository = \"https://me:hunter2@example.org/x\"":      "contains a password",
+		"[sops]\nage_key_file = \"key\"":                         "absolute path",
+		"[notifications]\nurl = \"http://a\"\nurl_file = \"/a\"": "both url and url_file",
+		"[serve]\ninterval = \"0s\"":                             "at least one second",
+		"branch = 1":                                             "config.toml",
 	} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -31,6 +33,21 @@ func TestLoad(t *testing.T) {
 			t.Errorf("%q: %+v, %v", text, s, err)
 		case problem != "" && (err == nil || !strings.Contains(err.Error(), problem) || strings.Contains(err.Error(), "hunter2")):
 			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
+func TestWebhookSecret(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secret")
+	if secret, err := (Serve{}).WebhookSecret(); secret != nil || err != nil {
+		t.Errorf("without a file: %q, %v", secret, err)
+	}
+	for content, want := range map[string]string{"s3cret\n": "s3cret", " \n": ""} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if secret, err := (Serve{WebhookSecretFile: path}).WebhookSecret(); string(secret) != want || (err != nil) != (want == "") {
+			t.Errorf("%q: %q, %v", content, secret, err)
 		}
 	}
 }

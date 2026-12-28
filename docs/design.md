@@ -269,6 +269,19 @@ password_file = "/etc/quadkeeper/git-token"
 
 [sops]
 age_key_file = "/etc/quadkeeper/age.key"
+
+[notifications]
+url = "http://apprise.example.org:8000/notify/home"        # or url_file, if the address is secret
+tag = "ops"                                                # optional
+only_problems = false                                      # true leaves out updates that work
+
+[metrics]
+file = "/var/lib/node_exporter/quadkeeper.prom"            # written after every run
+
+[serve]                                                    # only for the permanent mode
+listen = "127.0.0.1:9853"
+interval = "5m"
+webhook_secret_file = "/etc/quadkeeper/webhook-secret"     # without it there are no webhooks
 ```
 
 Credentials are only read from files. An address that contains a password is refused, because it would appear in error messages.
@@ -277,13 +290,14 @@ The local clone holds only the newest commit of the branch. It is replaced by a 
 
 ### Commands
 
-`run`, `status`, `history`, `validate`, `retry <component>`, `recreate <component>`, `suspend <component>`, `resume <component>` and `serve`. `run --repo <path>` uses a local repository without a settings file.
+`run`, `status`, `history [<component>]`, `validate`, `version`, `retry <component>`, `recreate <component>`, `suspend <component>`, `resume <component>` and `serve`. `run --repo <path>` uses a local repository without a settings file.
 
-- `run` and `status` exit with an error when a component is pending, rolled back or held, or when a service is down.
+- `run` and `status` exit with an error when a component is pending, rolled back or held, when a service does not work, or when the last run had an error.
+- `run` waits for another run of the instance to end.
 - `retry`, `recreate`, `suspend` and `resume` wait for the lock and change only the saved facts. The next run acts on them.
 - `retry` clears the failed version. It is an error for a component that is not rolled back or held.
 
-`serve` is the permanent mode. It starts a run at a fixed interval and when a webhook with a valid signature (HMAC-SHA256, as sent by GitHub and Forgejo) arrives. Webhooks that arrive during a run lead to one more run. It uses the same code for a run as the timer mode, and listens on localhost unless configured otherwise.
+`serve` is the permanent mode. It uses the same code for a run as the timer mode and reads its settings once, at the start. A run starts at once, then at a fixed interval, and when `POST /webhook` receives a valid signature (HMAC-SHA256 in `X-Hub-Signature-256`, as sent by GitHub and Forgejo). Webhooks that arrive during a run lead to one more run. It also answers `/metrics` and `/healthz`, and listens on localhost unless configured otherwise. It has no TLS, so put a reverse proxy in front of it when webhooks come from another network.
 
 ## Removal and manual changes
 
@@ -310,11 +324,25 @@ Edited or deleted files are restored, and services that are not running are star
 
 ## Observability
 
-- `status` shows state, version, last error and time per component, as text or JSON.
-- A history of recent updates and rollbacks.
-- Every state change is written to the journal as JSON.
-- Notifications go to an [Apprise API](https://github.com/caronc/apprise-api) server, only on state changes. A failed delivery is tried again on the next run. Apprise should run on another machine than the one it reports about.
-- Prometheus metrics as a file when started by a timer, over HTTP when running permanently.
+- `status` shows the state, the commit and the last error of each component, and which of its services do not work, as text or JSON.
+- `history` shows the last 20 results per component: installed, confirmed, failed, rolled back.
+- The log is JSON when it goes to the journal, otherwise text. Every state change is one entry with the message `state changed`.
+
+**State changes.** At the end of a run, the state, the version and the failing services of each component are compared with what the last run reported. A difference is logged and sent as a notification, once. So a service that fails long after its confirmation is reported as well. Runs that end with an error are reported when that begins and when it is over; a repository that cannot be fetched counts after an hour.
+
+**Notifications** go to an [Apprise API](https://github.com/caronc/apprise-api) server, one message per run. Changes wait in the state file until Apprise accepts them, at most 100. When Apprise reaches only some of its services, the message is sent three times at most, because each attempt repeats it for the others. Run Apprise on another machine than the one it reports about.
+
+**Metrics** for Prometheus are written to a file after every run, for the textfile collector of the node exporter, or served by `serve`. They all have the label `user`, so the files of several instances on a host do not collide.
+
+| Metric | Meaning |
+|---|---|
+| `quadkeeper_component_state{component,state}` | 1 for the current state |
+| `quadkeeper_service_up{component,service}` | whether a service works |
+| `quadkeeper_updates_total`, `quadkeeper_update_failures_total`, `quadkeeper_rollbacks_total` | per component |
+| `quadkeeper_last_run_timestamp_seconds`, `quadkeeper_last_run_duration_seconds`, `quadkeeper_last_run_success` | the last run; a rolled back component does not make it unsuccessful |
+| `quadkeeper_fetch_success`, `quadkeeper_notifications_pending`, `quadkeeper_build_info{version}` | |
+
+Alert on an old `last_run_timestamp_seconds` as well: a quadkeeper that no longer runs cannot report that itself.
 
 ## Prototype
 

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
 	"github.com/blackdark-org/quadkeeper/internal/state"
@@ -76,7 +75,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 		return err
 	}
 	if changed {
-		p.Log("%s: restoring changed files", name)
+		p.log(name, "restoring changed files")
 		p.step("restore files")
 		if err := p.writeFiles(ctx, saved); err != nil {
 			return err
@@ -86,7 +85,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 		}
 	}
 	if len(down) > 0 {
-		p.Log("%s: starting %s", name, strings.Join(down, ", "))
+		p.log(name, "starting stopped services", "services", down)
 	}
 	touched := slices.DeleteFunc(slices.Clone(facts.Installed.Units), func(u component.Unit) bool {
 		return !affected[u.Name] && !slices.Contains(down, u.Name)
@@ -99,7 +98,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 	switch {
 	case facts.Confirmed():
 		if reason != "" {
-			p.Log("%s: %s", name, reason)
+			p.log(name, "a service does not work", "reason", reason)
 		}
 		return p.save()
 	case reason != "":

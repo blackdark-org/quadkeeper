@@ -152,6 +152,12 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 		facts.Failed, facts.Failure = "", ""
 	}
 	facts.Installed, facts.Changing, facts.Displaced = next, nil, nil
+	next.Passed = true
+	result := state.Installed
+	if facts.Status() == state.RolledBack {
+		result = state.WentBack
+	}
+	p.record(name, result, next, "")
 	return p.passed(ctx, facts)
 }
 
@@ -196,15 +202,15 @@ func (p *run) fail(ctx context.Context, name, reason string) error {
 	if facts.Confirmed() && facts.Wanted != broken.Version {
 		facts.Failure += "; rollback failed: " + reason
 		facts.Displaced = nil
-		p.Log("%s: rollback failed: %s", name, reason)
+		p.record(name, state.RollbackFailed, broken, reason)
 		return p.save()
 	}
 	facts.Failed, facts.Failure = broken.Version, reason
+	p.record(name, state.Failed, broken, reason)
 	if facts.Settings.Hold || facts.LastGood == nil || facts.Confirmed() {
 		facts.Displaced = nil
 		return p.save()
 	}
-	p.Log("%s: rolling back: %s", name, reason)
 	lastGood := *facts.LastGood
 	return p.apply(ctx, name, &lastGood)
 }

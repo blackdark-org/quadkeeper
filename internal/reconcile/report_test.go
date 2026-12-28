@@ -1,0 +1,176 @@
+package reconcile_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/blackdark-org/quadkeeper/internal/hosttest"
+	"github.com/blackdark-org/quadkeeper/internal/notify"
+	"github.com/blackdark-org/quadkeeper/internal/reconcile"
+	"github.com/blackdark-org/quadkeeper/internal/state"
+)
+
+// inbox collects what a run sends, as "component: previous > now".
+type inbox struct {
+	world *world
+	got   []string
+	fail  error
+}
+
+func (w *world) subscribe() *inbox {
+	i := &inbox{world: w}
+	w.runner.Notify = func(_ context.Context, changes []state.Change) error {
+		for _, c := range changes {
+			previous := ""
+			if c.Previous != nil {
+				previous = string(c.Previous.Status)
+			}
+			i.got = append(i.got, c.Component+": "+previous+" > "+string(c.Now.Status))
+		}
+		return i.fail
+	}
+	return i
+}
+
+// expect compares and forgets what was sent since the last call.
+func (i *inbox) expect(want ...string) {
+	i.world.Helper()
+	if !slices.Equal(i.got, want) {
+		i.world.Errorf("sent %q, want %q", i.got, want)
+	}
+	i.got = nil
+}
+
+func TestEveryChangeIsReportedOnce(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	inbox := w.subscribe()
+	good := repo{"web/web.container": container("app:1")}
+	w.apply(good)
+	inbox.expect("web:  > unconfirmed")
+	w.apply(good)
+	inbox.expect()
+	w.confirm(good)
+	inbox.expect("web: unconfirmed > ready")
+
+	w.host.Behaviours["sha256:app2"] = hosttest.Behaviour{Crashes: true}
+	bad := good.with(repo{"web/web.container": container("app:2")})
+	w.apply(bad)
+	inbox.expect("web: ready > rolled back")
+	w.apply(bad)
+	inbox.expect()
+
+	w.must(w.runner.Suspend(t.Context(), "web"))
+	w.apply(bad)
+	inbox.expect("web: rolled back > suspended")
+	w.must(w.runner.Resume(t.Context(), "web"))
+	w.apply(good)
+	inbox.expect("web: suspended > ready")
+	w.must(w.try(repo{}, options{AllowEmpty: true}))
+	inbox.expect("web: ready > removed")
+}
+
+func TestUnsentChangesAreKept(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	inbox := w.subscribe()
+	r := repo{"web/web.container": container("app:1")}
+
+	inbox.fail = errors.New("no route to host")
+	w.apply(r)
+	w.apply(r)
+	w.apply(r)
+	w.apply(r)
+	inbox.expect("web:  > unconfirmed", "web:  > unconfirmed", "web:  > unconfirmed", "web:  > unconfirmed")
+	inbox.fail = nil
+	w.confirm(r)
+	inbox.expect("web:  > unconfirmed", "web: unconfirmed > ready")
+
+	// A receiver that is broken for good must not repeat the message for the others forever.
+	inbox.fail = notify.ErrPartly
+	w.must(w.runner.Suspend(t.Context(), "web"))
+	for range 5 {
+		w.apply(r)
+	}
+	inbox.expect("web: ready > suspended", "web: ready > suspended", "web: ready > suspended")
+}
+
+func TestFailingRunsAreReported(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	inbox := w.subscribe()
+	r := repo{"web/web.container": container("app:1")}
+	w.apply(r)
+	inbox.expect("web:  > unconfirmed")
+
+	for range 2 {
+		if err := w.try(repo{}, options{}); !errors.Is(err, reconcile.ErrWouldRemoveAll) {
+			t.Fatalf("got %v", err)
+		}
+	}
+	inbox.expect(": runs work > runs fail")
+	status, err := w.runner.Status(t.Context())
+	if err != nil || len(status.Errors) != 1 || !status.NeedsAttention() {
+		t.Errorf("got %+v, %v", status, err)
+	}
+	w.apply(r)
+	inbox.expect(": runs fail > runs work")
+}
+
+func TestFailingFetchIsReportedAfterAWhile(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	inbox := w.subscribe()
+	fetch := func(problem string) {
+		w.Helper()
+		w.must(w.runner.Run(t.Context(), func(context.Context) (reconcile.Snapshot, error) {
+			return reconcile.Snapshot{Commit: "c0ffee", FetchError: problem}, nil
+		}, options{}))
+	}
+	fetch("timeout")
+	fetch("")
+	w.host.Sleep(2 * time.Hour)
+	fetch("timeout")
+	w.host.Sleep(30 * time.Minute)
+	fetch("timeout")
+	inbox.expect()
+	w.host.Sleep(31 * time.Minute)
+	fetch("timeout")
+	fetch("timeout")
+	inbox.expect(": runs work > runs fail")
+	fetch("")
+	inbox.expect(": runs fail > runs work")
+}
+
+func TestHistory(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.host.Behaviours["sha256:app2"] = hosttest.Behaviour{Crashes: true}
+	good := repo{"db/db.container": container("db:1"), "web/web.container": container("app:1")}
+	w.apply(good)
+	w.confirm(good)
+	w.apply(good.with(repo{"web/web.container": container("app:2")}))
+
+	history, err := w.runner.History("web")
+	w.must(err)
+	var got []string
+	for _, h := range history {
+		got = append(got, string(h.Result))
+	}
+	if want := "installed, confirmed, failed, rolled back"; strings.Join(got, ", ") != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if failed := history[2]; !strings.Contains(failed.Reason, "web.service") || failed.Version == history[3].Version {
+		t.Errorf("got %+v", failed)
+	}
+	if counts := w.status("web").Counts; counts != (state.Counts{Updates: 1, Failures: 1, Rollbacks: 1}) {
+		t.Errorf("counted %+v", counts)
+	}
+	if all, err := w.runner.History(""); err != nil || len(all) != 6 {
+		t.Errorf("got %d records, %v", len(all), err)
+	}
+}

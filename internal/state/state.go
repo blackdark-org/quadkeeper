@@ -2,6 +2,7 @@
 package state
 
 import (
+	"slices"
 	"time"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
@@ -16,6 +17,11 @@ const (
 	RolledBack  Status = "rolled back"
 	Held        Status = "held"
 	Suspended   Status = "suspended"
+
+	// Removed, RunsFail and RunsWork only appear in a Change.
+	Removed  Status = "removed"
+	RunsFail Status = "runs fail"
+	RunsWork Status = "runs work"
 )
 
 // Installation is a version that was put on the host.
@@ -53,8 +59,95 @@ type Component struct {
 	Displaced []string `json:"displaced,omitempty"`
 	// Recreate is set when someone allowed this update to replace networks.
 	Recreate bool `json:"recreate,omitempty"`
+	// History holds the latest updates, oldest first, and Counts all of them.
+	History []Record `json:"history,omitempty"`
+	Counts  Counts   `json:"counts"`
+	// Reported is what the last run found.
+	Reported *Condition `json:"reported,omitempty"`
 	// Reason is why the wanted version is pending.
 	Reason string `json:"reason,omitempty"`
+}
+
+// Result is what happened to a version.
+type Result string
+
+const (
+	Installed      Result = "installed"
+	Confirmed      Result = "confirmed"
+	Failed         Result = "failed"
+	WentBack       Result = "rolled back"
+	RollbackFailed Result = "rollback failed"
+)
+
+type Record struct {
+	Time    time.Time `json:"time"`
+	Result  Result    `json:"result"`
+	Version string    `json:"version"`
+	Commit  string    `json:"commit"`
+	Reason  string    `json:"reason,omitempty"`
+}
+
+type Counts struct {
+	Updates   int `json:"updates"`
+	Failures  int `json:"failures"`
+	Rollbacks int `json:"rollbacks"`
+}
+
+const maxHistory = 20
+
+// Record adds to the history.
+func (c *Component) Record(r Record) {
+	c.History = append(c.History, r)
+	c.History = c.History[max(0, len(c.History)-maxHistory):]
+	switch r.Result {
+	case Installed:
+		c.Counts.Updates++
+	case Failed:
+		c.Counts.Failures++
+	case WentBack, RollbackFailed:
+		c.Counts.Rollbacks++
+	}
+}
+
+// Condition is what someone who looks after the host wants to know about a component.
+type Condition struct {
+	Status Status `json:"state"`
+	// Wanted and Commit say which version the status is about.
+	Wanted string `json:"wanted"`
+	Commit string `json:"commit"`
+	Reason string `json:"reason,omitempty"`
+	// Problems are services that do not work, whatever the status is.
+	Problems []string `json:"problems,omitempty"`
+}
+
+// Same ignores the reason, because messages of other programs can differ every time, and the commit, because most
+// commits do not change the component.
+func (c Condition) Same(other Condition) bool {
+	return c.Status == other.Status && c.Wanted == other.Wanted && slices.Equal(c.Problems, other.Problems)
+}
+
+func (c Condition) NeedsAttention() bool {
+	switch c.Status {
+	case Pending, RolledBack, Held, RunsFail:
+		return true
+	case Suspended:
+		return false
+	default:
+		return len(c.Problems) > 0
+	}
+}
+
+// Change is a new condition of a component, or of the runs themselves if Component is empty.
+type Change struct {
+	Time      time.Time `json:"time"`
+	Component string    `json:"component,omitempty"`
+	// Previous is nil for a new component.
+	Previous *Condition `json:"previous,omitempty"`
+	Now      Condition  `json:"now"`
+}
+
+func (c Change) IsRecovery() bool {
+	return c.Previous != nil && c.Previous.NeedsAttention() && !c.Now.NeedsAttention()
 }
 
 // Status follows the table in docs/design.md, "Component states".

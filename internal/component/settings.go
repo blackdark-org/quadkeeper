@@ -29,9 +29,10 @@ type Settings struct {
 
 var DefaultSettings = Settings{Settle: 5 * time.Second, Timeout: 5 * time.Minute, ConfirmAfter: 10 * time.Minute}
 
-type duration struct{ time.Duration }
+// Duration is written like "5m30s" in a file.
+type Duration struct{ time.Duration }
 
-func (d *duration) UnmarshalText(text []byte) (err error) {
+func (d *Duration) UnmarshalText(text []byte) (err error) {
 	d.Duration, err = time.ParseDuration(string(text))
 	if err == nil && d.Duration < 0 {
 		err = fmt.Errorf("%s is negative", text)
@@ -45,9 +46,9 @@ func parseSettings(data []byte) (Settings, error) {
 		OnFailure string   `toml:"on_failure"`
 		Recreate  bool     `toml:"recreate_networks"`
 		Health    struct {
-			Settle       duration `toml:"settle"`
-			Timeout      duration `toml:"timeout"`
-			ConfirmAfter duration `toml:"confirm_after"`
+			Settle       Duration `toml:"settle"`
+			Timeout      Duration `toml:"timeout"`
+			ConfirmAfter Duration `toml:"confirm_after"`
 		} `toml:"health"`
 		RestartOn     map[string][]string `toml:"restart_on"`
 		PodmanSecrets map[string]string   `toml:"podman_secrets"`
