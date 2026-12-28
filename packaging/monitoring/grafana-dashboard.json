@@ -36,9 +36,9 @@
           "type": "prometheus",
           "uid": "${datasource}"
         },
-        "definition": "label_values(quadkeeper_component_state, instance)",
+        "definition": "label_values(quadkeeper_build_info, instance)",
         "query": {
-          "query": "label_values(quadkeeper_component_state, instance)",
+          "query": "label_values(quadkeeper_build_info, instance)",
           "refId": "instance"
         },
         "refresh": 2,
@@ -60,9 +60,9 @@
           "type": "prometheus",
           "uid": "${datasource}"
         },
-        "definition": "label_values(quadkeeper_component_state{instance=~\"$instance\"}, user)",
+        "definition": "label_values(quadkeeper_build_info{instance=~\"$instance\"}, user)",
         "query": {
-          "query": "label_values(quadkeeper_component_state{instance=~\"$instance\"}, user)",
+          "query": "label_values(quadkeeper_build_info{instance=~\"$instance\"}, user)",
           "refId": "user"
         },
         "refresh": 2,
@@ -145,7 +145,7 @@
       "id": 2,
       "type": "stat",
       "title": "Broken services",
-      "description": "Services that are down or unhealthy, or whose last job failed.",
+      "description": "Services that are down or unhealthy, or whose last job failed. Without those of suspended components.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -164,7 +164,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "count(quadkeeper_service_up{instance=~\"$instance\",user=~\"$user\"}) - sum(quadkeeper_service_up{instance=~\"$instance\",user=~\"$user\"})",
+          "expr": "count((quadkeeper_service_up{instance=~\"$instance\",user=~\"$user\"} unless on (instance, user, component) (quadkeeper_component_state{instance=~\"$instance\",user=~\"$user\",state=\"suspended\"} == 1))) - sum((quadkeeper_service_up{instance=~\"$instance\",user=~\"$user\"} unless on (instance, user, component) (quadkeeper_component_state{instance=~\"$instance\",user=~\"$user\",state=\"suspended\"} == 1)))",
           "instant": true,
           "range": false
         }
@@ -500,7 +500,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (instance, user, component) (round(increase(quadkeeper_updates_total{instance=~\"$instance\",user=~\"$user\"}[$__range])))",
+          "expr": "sum by (instance, user, component) (round(increase(quadkeeper_updates_total{instance=~\"$instance\",user=~\"$user\"}[$__range]))) and on (instance, user, component) (quadkeeper_component_state{instance=~\"$instance\",user=~\"$user\"} == 1)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -512,7 +512,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (instance, user, component) (round(increase(quadkeeper_update_failures_total{instance=~\"$instance\",user=~\"$user\"}[$__range])))",
+          "expr": "sum by (instance, user, component) (round(increase(quadkeeper_update_failures_total{instance=~\"$instance\",user=~\"$user\"}[$__range]))) and on (instance, user, component) (quadkeeper_component_state{instance=~\"$instance\",user=~\"$user\"} == 1)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -524,7 +524,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (instance, user, component) (round(increase(quadkeeper_rollbacks_total{instance=~\"$instance\",user=~\"$user\"}[$__range])))",
+          "expr": "sum by (instance, user, component) (round(increase(quadkeeper_rollbacks_total{instance=~\"$instance\",user=~\"$user\"}[$__range]))) and on (instance, user, component) (quadkeeper_component_state{instance=~\"$instance\",user=~\"$user\"} == 1)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -777,7 +777,7 @@
       "id": 9,
       "type": "state-timeline",
       "title": "Services that did not work",
-      "description": "Only services with a problem in the selected time range. Without data, there was none.",
+      "description": "Only services with a problem in the selected time range. It is empty when there was none, but also when there are no metrics at all; the numbers at the top then show no data.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -812,7 +812,6 @@
             "spanNulls": false,
             "insertNulls": false
           },
-          "noValue": "No problems",
           "mappings": [
             {
               "type": "value",
