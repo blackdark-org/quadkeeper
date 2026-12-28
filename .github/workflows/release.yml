@@ -30,6 +30,7 @@ jobs:
 
   binaries:
     needs: ci
+    if: ${{ !cancelled() && needs.ci.result == 'success' }} # without it, the skipped e2e job can skip this one
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
