@@ -11,7 +11,7 @@ for arch in amd64 arm64; do
   CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
     -ldflags "-s -w -X github.com/blackdark-org/quadkeeper/internal/cli.version=$version" \
     -o "dist/$name/quadkeeper" ./cmd/quadkeeper
-  cp -R LICENSE README.md packaging/systemd "dist/$name/"
+  cp -R LICENSE README.md packaging/systemd packaging/monitoring "dist/$name/"
   tar -C dist -czf "dist/$name.tar.gz" "$name"
   rm -r "dist/${name:?}"
 done

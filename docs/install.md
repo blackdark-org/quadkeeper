@@ -116,6 +116,22 @@ systemctl enable --now quadkeeper.timer
 
 If you want webhooks or metrics over HTTP, use `quadkeeper-serve.service` instead of the service and the timer. It runs all the time.
 
+## Monitoring
+
+Let the node exporter collect the metrics, by writing them to the directory of its [textfile collector](https://github.com/prometheus/node_exporter#textfile-collector):
+
+```toml
+[metrics]
+file = "/var/lib/node_exporter/quadkeeper.prom"
+```
+
+The user of the instance must be able to write to that directory. If there are several instances on a host, give each its own file.
+
+The archive contains two files in `monitoring/` that work with these metrics:
+
+- `alerts.yml`: alert rules for Prometheus or vmalert. If the timer pauses for more than an hour, for example at night, raise the limit in `QuadkeeperNotRunning`.
+- `grafana-dashboard.json`: the state of all components now and over time, broken services, and the runs. Import it in Grafana or put it in a directory that Grafana provisions dashboards from.
+
 ## Everyday commands
 
 | Command | Use |

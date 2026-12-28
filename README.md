@@ -22,7 +22,7 @@ Podman Quadlet runs containers as systemd services, but getting changes from Git
 - **Bad updates undo themselves**: a service that crashes or turns unhealthy goes back to the last version that worked.
 - **One failure stays small**: other services on the host still get their updates.
 - **Your files stay normal**: plain Quadlet files and systemd timers, with templates only where you want them.
-- **You see what happened**: status per component, a history, Prometheus metrics and notifications through Apprise.
+- **You see what happened**: status per component, a history, notifications through Apprise, and Prometheus metrics with a Grafana dashboard and alert rules.
 
 ```console
 $ quadkeeper status
