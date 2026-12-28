@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
-	"github.com/blackdark-org/quadkeeper/internal/gitrepo"
 	"github.com/blackdark-org/quadkeeper/internal/hosttest"
 	"github.com/blackdark-org/quadkeeper/internal/reconcile"
 	"github.com/blackdark-org/quadkeeper/internal/state"
@@ -44,14 +43,18 @@ type world struct {
 	*testing.T
 	host   *hosttest.Host
 	runner *reconcile.Runner
+	// secrets are the values in Git by key.
+	secrets map[string]string
 }
+
+func (w *world) secret(key string) ([]byte, error) { return []byte(w.secrets[key]), nil }
 
 func newWorld(t *testing.T) *world {
 	h := hosttest.New(t)
 	for _, image := range []string{"app:1", "app:2", "db:1"} {
 		h.Registry["reg.example/"+image] = "sha256:" + strings.ReplaceAll(image, ":", "")
 	}
-	return &world{t, h, &reconcile.Runner{
+	return &world{T: t, host: h, secrets: map[string]string{}, runner: &reconcile.Runner{
 		Systemd: h, Podman: h, Quadlet: h, Paths: h.Paths, User: "tester",
 		Now: h.Now, Sleep: h.Sleep, Log: t.Logf,
 	}}
@@ -77,9 +80,9 @@ func (w *world) try(r repo, options reconcile.Options) error {
 		name, rest, _ := strings.Cut(p, "/")
 		files[name] = append(files[name], component.File{Path: rest, Data: []byte(content)})
 	}
-	snapshot := gitrepo.Snapshot{Commit: "c0ffee"}
+	snapshot := reconcile.Snapshot{Commit: "c0ffee"}
 	for name, f := range files {
-		snapshot.Components = append(snapshot.Components, component.New(name, f, ""))
+		snapshot.Components = append(snapshot.Components, component.New(name, f, "", w.secret))
 	}
 	return w.runner.Run(context.Background(), snapshot, options)
 }

@@ -36,9 +36,7 @@ func (p *run) install(ctx context.Context, c component.Component, units []compon
 		}
 	}
 	pinned := c.Pinned(images, next.Images)
-	for _, f := range pinned.Files {
-		next.Files = append(next.Files, f.Path)
-	}
+	next.Files = pinned.Paths()
 	if err := p.store.Clean(c.Name, facts); err != nil {
 		return err
 	}
@@ -93,7 +91,7 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 	if err != nil {
 		return err
 	}
-	affected := saved.Affected(old, next.Units, filepath.Join(p.Paths.Quadlet, name))
+	affected := saved.Affected(old, next.Units, facts.Settings.RestartOn, filepath.Join(p.Paths.Quadlet, name))
 	// After a failed check, also a service that did not change may be the one that is stuck.
 	if facts.Installed != nil && !facts.Installed.Passed {
 		for _, u := range next.Units {
@@ -118,7 +116,7 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 		}
 	}
 	p.step("write files")
-	if err := p.writeFiles(saved); err != nil {
+	if err := p.writeFiles(ctx, saved); err != nil {
 		return err
 	}
 	reason, err := p.stopUnstable(ctx, facts.Installed, next.Units, affected)

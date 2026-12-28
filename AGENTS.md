@@ -20,6 +20,7 @@ New slow step → cache it (main saves, PRs restore, key on the lockfile), skip 
 
 Presets: https://github.com/BlackDark/agent-presets (aligned 2026-12-28; read `stack/core.md` or the relevant preset when choosing a new library/pattern or when asked to align with presets; bump the date after aligning).
 Deviations: Go instead of Rust, GPL-3.0 instead of MIT: both because Materia code is reused (`docs/adr/0001`).
+SOPS is used as a library although it makes the binary five times larger (43 MB): hosts then need no second program, and decryption is not our code.
 Own code instead of a library: the unit file parser (`internal/unitfile`), because go-systemd rejects lines over 2048 bytes, which systemd accepts.
 
 ## Map
@@ -58,7 +59,6 @@ Leave every touched area (functions, blocks, and docs your change edits) cleaner
 
 ## Git
 
-- Until the prototype decision (`docs/design.md`, Prototype) is made: commit straight to `main`, no PRs, CI green after each push. Drop this line afterwards.
 - Conventional Commits. One topic per PR.
 - Commit type = what users notice, not files touched. No releases yet.
 - Merge: rebase when commits are logically separate and clean, squash otherwise.

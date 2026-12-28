@@ -72,6 +72,60 @@ func parseImage(text, reference string) (Image, error) {
 	return image, err
 }
 
+// Secret is what quadkeeper notes on a Podman secret. Both are empty for a secret that is not its own.
+type Secret struct{ Component, Hash string }
+
+const (
+	componentLabel = "quadkeeper.component"
+	hashLabel      = "quadkeeper.hash"
+)
+
+// Secrets describes all Podman secrets of the user by name.
+func (Podman) Secrets(ctx context.Context) (map[string]Secret, error) {
+	list, err := run(ctx, nil, "podman", "secret", "ls", "--format={{.Name}}")
+	if err != nil {
+		return nil, err
+	}
+	names := strings.Fields(list.stdout)
+	if len(names) == 0 {
+		return map[string]Secret{}, nil
+	}
+	details, err := run(ctx, nil, "podman", append([]string{"secret", "inspect", "--"}, names...)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseSecrets(details.stdout)
+}
+
+func parseSecrets(text string) (map[string]Secret, error) {
+	var found []struct {
+		Spec struct {
+			Name   string
+			Labels map[string]string
+		}
+	}
+	if err := json.Unmarshal([]byte(text), &found); err != nil {
+		return nil, fmt.Errorf("podman secret inspect: %w", err)
+	}
+	secrets := map[string]Secret{}
+	for _, s := range found {
+		secrets[s.Spec.Name] = Secret{s.Spec.Labels[componentLabel], s.Spec.Labels[hashLabel]}
+	}
+	return secrets, nil
+}
+
+// SaveSecret creates or replaces a secret. The value goes through standard input, because other users can see arguments.
+func (Podman) SaveSecret(ctx context.Context, name string, secret Secret, value []byte) error {
+	_, err := runWithInput(ctx, value, "podman", "secret", "create", "--replace",
+		"--label="+componentLabel+"="+secret.Component, "--label="+hashLabel+"="+secret.Hash, "--", name, "-")
+	return err
+}
+
+func (Podman) DeleteSecret(ctx context.Context, name string) error {
+	_, err := run(ctx, nil, "podman", "secret", "rm", "--ignore", "--", name)
+	return err
+}
+
 type Health string
 
 const (

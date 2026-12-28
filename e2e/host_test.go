@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,15 +64,33 @@ func openInstance(t testing.TB, dir string, removeAll bool) *instance {
 	return i
 }
 
-// commit replaces the whole content of components/.
+// commit replaces the content of the repository. Files are named "component/path", others start with a slash.
 func (i *instance) commit(files map[string]string) {
 	i.Helper()
-	root := filepath.Join(i.repo, "components")
-	if err := os.RemoveAll(root); err != nil {
-		i.Fatal(err)
+	var names []string
+	content := map[string]string{}
+	for path, text := range files {
+		if name, _, isComponent := strings.Cut(path, "/"); isComponent && !strings.HasPrefix(path, "/") {
+			content["components/"+path] = text
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		} else {
+			content[strings.TrimPrefix(path, "/")] = text
+		}
 	}
-	for path, content := range files {
-		target := filepath.Join(root, path)
+	list, _ := json.Marshal(names)
+	if names == nil {
+		list = []byte("[]")
+	}
+	content["hosts.toml"] = fmt.Sprintf("[hosts.e2e.users.%s]\ncomponents = %s\n", i.command("id", "-un"), list)
+	for _, dir := range []string{"components", "values", "secrets"} {
+		if err := os.RemoveAll(filepath.Join(i.repo, dir)); err != nil {
+			i.Fatal(err)
+		}
+	}
+	for path, content := range content {
+		target := filepath.Join(i.repo, path)
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			i.Fatal(err)
 		}
@@ -91,9 +110,13 @@ func (i *instance) commit(files map[string]string) {
 	}
 }
 
+func (i *instance) runCommand(args ...string) *exec.Cmd {
+	return exec.Command("quadkeeper", append([]string{"run", "--repo", i.repo, "--host", "e2e"}, args...)...)
+}
+
 // run returns the output of a run and whether it reported that everything is fine.
 func (i *instance) run(args ...string) (string, bool) {
-	out, err := exec.Command("quadkeeper", append([]string{"run", "--repo", i.repo}, args...)...).CombinedOutput()
+	out, err := i.runCommand(args...).CombinedOutput()
 	if len(out) > 0 {
 		i.Logf("run %v: %s", args, out)
 	}

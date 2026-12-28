@@ -116,8 +116,8 @@ func triggers(name string, unit unitfile.File) string {
 }
 
 // Affected returns the names of units that have to restart when the component changes from old to c.
-// dirs are the absolute directories its config files are installed to.
-func (c Component) Affected(old Component, units []Unit, dirs ...string) map[string]bool {
+// restartOn names further files for some units, and dir is the absolute directory its config files are installed to.
+func (c Component) Affected(old Component, units []Unit, restartOn map[string][]string, dir string) map[string]bool {
 	changed := map[string]bool{}
 	for _, f := range c.Files {
 		if before, ok := old.File(f.Path); !ok || before.Exec != f.Exec || string(before.Data) != string(f.Data) {
@@ -133,7 +133,7 @@ func (c Component) Affected(old Component, units []Unit, dirs ...string) map[str
 	affected := map[string]bool{}
 	pods := map[string]bool{}
 	for _, u := range units {
-		if c.unitChanged(u, changed, dirs) {
+		if c.unitChanged(u, changed, restartOn[u.Source], dir) {
 			affected[u.Name] = true
 			if path.Ext(u.Source) == ".pod" {
 				pods[path.Base(u.Source)] = true
@@ -149,10 +149,10 @@ func (c Component) Affected(old Component, units []Unit, dirs ...string) map[str
 	return affected
 }
 
-func (c Component) unitChanged(u Unit, changed map[string]bool, dirs []string) bool {
+func (c Component) unitChanged(u Unit, changed map[string]bool, restartOn []string, dir string) bool {
 	var text strings.Builder
 	for p := range changed {
-		if belongsTo(p, u) {
+		if belongsTo(p, u) || slices.ContainsFunc(restartOn, func(listed string) bool { return contains(listed, p) }) {
 			return true
 		}
 	}
@@ -164,7 +164,24 @@ func (c Component) unitChanged(u Unit, changed map[string]bool, dirs []string) b
 	}
 	words := referenceSeparators.Split(text.String(), -1)
 	for p := range changed {
-		if k := Classify(p); k == Config && references(words, p, dirs) {
+		switch Classify(p) {
+		case Config:
+			if references(words, p, dir) {
+				return true
+			}
+		case PodmanSecret:
+			if usesSecret(text.String(), path.Base(p)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// usesSecret finds Secret=name in Quadlet files and --secret name in command lines.
+func usesSecret(text, name string) bool {
+	for line := range strings.Lines(text) {
+		if strings.Contains(strings.ToLower(line), "secret") && slices.Contains(referenceSeparators.Split(line, -1), name) {
 			return true
 		}
 	}
@@ -177,7 +194,7 @@ func belongsTo(p string, u Unit) bool {
 
 var referenceSeparators = regexp.MustCompile(`[\s:=,"']+`)
 
-func references(words []string, file string, dirs []string) bool {
+func references(words []string, file, dir string) bool {
 	for _, word := range words {
 		if relative, ok := strings.CutPrefix(word, "."); ok && (relative == "" || relative[0] == '/') {
 			if contains(path.Clean("./"+relative), file) {
@@ -185,11 +202,9 @@ func references(words []string, file string, dirs []string) bool {
 			}
 			continue
 		}
-		for _, dir := range dirs {
-			if word == dir || strings.HasPrefix(word, dir+"/") {
-				if contains(path.Clean("./"+strings.TrimPrefix(word, dir)), file) {
-					return true
-				}
+		if relative, ok := strings.CutPrefix(word, dir); ok && (relative == "" || relative[0] == '/') {
+			if contains(path.Clean("./"+relative), file) {
+				return true
 			}
 		}
 	}

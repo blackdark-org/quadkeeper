@@ -54,7 +54,7 @@ func (p *run) retire(ctx context.Context, name string, old *state.Installation, 
 	p.step("delete files")
 	for _, file := range old.Files {
 		if !slices.Contains(next.Files, file) {
-			if err := p.deleteFile(name, file); err != nil {
+			if err := p.deleteFile(ctx, name, file); err != nil {
 				return err
 			}
 		}
@@ -85,7 +85,10 @@ func (p *run) loaded(ctx context.Context, units []string) (map[string]bool, erro
 	return loaded, nil
 }
 
-func (p *run) deleteFile(name, file string) error {
+func (p *run) deleteFile(ctx context.Context, name, file string) error {
+	if component.Classify(file) == component.PodmanSecret {
+		return p.deleteSecret(ctx, name, file)
+	}
 	target := p.targetPath(name, file)
 	if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -102,15 +105,20 @@ func (p *run) deleteFile(name, file string) error {
 	return nil
 }
 
-func (p *run) writeFiles(c component.Component) error {
+func (p *run) writeFiles(ctx context.Context, c component.Component) error {
 	if err := os.MkdirAll(p.Paths.Quadlet, 0o700); err != nil {
 		return err
 	}
 	var inComponent, inUnits []component.File
 	for _, f := range c.Files {
-		if kind := component.Classify(f.Path); kind == component.Plain || kind == component.PlainDropIn {
+		switch component.Classify(f.Path) {
+		case component.PodmanSecret:
+			if err := p.writeSecret(ctx, c.Name, f); err != nil {
+				return err
+			}
+		case component.Plain, component.PlainDropIn:
 			inUnits = append(inUnits, f)
-		} else {
+		default:
 			inComponent = append(inComponent, f)
 		}
 	}
@@ -133,9 +141,16 @@ func (p *run) owned(facts *state.Component, file string) bool {
 	return slices.ContainsFunc(facts.Owned(), func(i *state.Installation) bool { return slices.Contains(i.Files, file) })
 }
 
-func (p *run) foreignFile(c component.Component) (string, error) {
+func (p *run) foreignFile(ctx context.Context, c component.Component) (string, error) {
 	facts := p.state.Components[c.Name]
 	for _, f := range c.Files {
+		if component.Classify(f.Path) == component.PodmanSecret {
+			isForeign, err := p.isForeignSecret(ctx, c.Name, f.Path)
+			if err != nil || isForeign {
+				return "Podman secret " + filepath.Base(f.Path), err
+			}
+			continue
+		}
 		target := p.targetPath(c.Name, f.Path)
 		_, err := os.Lstat(target)
 		if errors.Is(err, fs.ErrNotExist) || err == nil && p.owned(facts, f.Path) {

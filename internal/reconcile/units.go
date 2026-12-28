@@ -1,0 +1,173 @@
+package reconcile
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/blackdark-org/quadkeeper/internal/component"
+	"github.com/blackdark-org/quadkeeper/internal/state"
+)
+
+// checker lets Podman and systemd check units without installing them.
+type checker struct {
+	quadlet Quadlet
+	// dir is private to the checker and only exists during a check.
+	dir string
+	// warnMissing is told about programs that do not exist here. Without it they are a problem.
+	warnMissing func(name, text string)
+}
+
+// check looks at all of stage and reports the units of candidates, or why a candidate is rejected.
+func (k checker) check(ctx context.Context, stage, candidates []component.Component) (units map[string][]component.Unit, rejected map[string]string, err error) {
+	if err := os.RemoveAll(k.dir); err != nil {
+		return nil, nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(k.dir)) }()
+	files, out := filepath.Join(k.dir, "files"), filepath.Join(k.dir, "units")
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		return nil, nil, err
+	}
+	for _, c := range stage {
+		visible := slices.DeleteFunc(slices.Clone(c.Files), func(f component.File) bool {
+			return component.Classify(f.Path) == component.PodmanSecret
+		})
+		if err := state.WriteTemporary(filepath.Join(files, c.Name), visible); err != nil {
+			return nil, nil, err
+		}
+	}
+	generated, err := k.quadlet.Generate(ctx, files, out)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	units, rejected = map[string][]component.Unit{}, map[string]string{}
+	missing := map[string]string{}
+	for _, c := range candidates {
+		own, file := ownUnits(c, generated)
+		if file != "" {
+			missing[c.Name] = file
+			continue
+		}
+		described, reason := describeUnits(c, own, generated)
+		if reason != "" {
+			rejected[c.Name] = reason
+			continue
+		}
+		units[c.Name] = described
+	}
+	if len(missing) > 0 {
+		problems, err := k.quadlet.Problems(ctx, files)
+		if err != nil {
+			return nil, nil, err
+		}
+		for name, file := range missing {
+			reason := problems[path.Base(file)]
+			if reason == "" {
+				reason = "Podman does not accept this file"
+			}
+			rejected[name] = file + ": " + reason
+		}
+	}
+	return units, rejected, k.verifyPlainUnits(ctx, stage, candidates, out, rejected)
+}
+
+// ownUnits picks the units generated from the files of c. missing is a file that Podman rejected.
+func ownUnits(c component.Component, generated map[string]component.GeneratedUnit) (own component.Generated, missing string) {
+	own = component.Generated{}
+	for _, f := range c.Files {
+		if component.Classify(f.Path) != component.Quadlet {
+			continue
+		}
+		unit, ok := generated[c.Name+"/"+f.Path]
+		if !ok {
+			return nil, f.Path
+		}
+		own[f.Path] = unit
+	}
+	return own, ""
+}
+
+func describeUnits(c component.Component, own component.Generated, all map[string]component.GeneratedUnit) ([]component.Unit, string) {
+	units, err := c.Units(own)
+	if err != nil {
+		return nil, err.Error()
+	}
+	for _, u := range units {
+		for source, other := range all {
+			if other.Name == u.Name && source != c.Name+"/"+u.Source {
+				return nil, u.Source + ": " + source + " creates a unit of the same name"
+			}
+		}
+	}
+	if dropIn := strayDropIn(c, units); dropIn != "" {
+		return nil, dropIn + ": the component has no such unit"
+	}
+	return units, ""
+}
+
+// verifyPlainUnits adds problems of candidates to rejected. The units go next to the generated ones, which they may refer to.
+func (k checker) verifyPlainUnits(ctx context.Context, stage, candidates []component.Component, out string, rejected map[string]string) error {
+	for _, c := range stage {
+		if _, isRejected := rejected[c.Name]; isRejected {
+			continue
+		}
+		for _, f := range c.Files {
+			if kind := component.Classify(f.Path); kind != component.Plain && kind != component.PlainDropIn {
+				continue
+			}
+			if err := state.WriteTemporary(out, []component.File{f}); err != nil {
+				return err
+			}
+		}
+	}
+	var plain []string
+	for _, c := range candidates {
+		for _, f := range c.Files {
+			if _, isRejected := rejected[c.Name]; !isRejected && component.Classify(f.Path) == component.Plain {
+				plain = append(plain, f.Path)
+			}
+		}
+	}
+	problems, err := k.quadlet.Verify(ctx, out, plain)
+	if err != nil {
+		return err
+	}
+	for _, c := range candidates {
+		for _, f := range c.Files {
+			problem, ok := problems[f.Path]
+			if !ok || component.Classify(f.Path) != component.Plain {
+				continue
+			}
+			if k.warnMissing != nil {
+				var missing []string
+				missing, problem = splitMissingPrograms(problem)
+				for _, text := range missing {
+					k.warnMissing(c.Name, text)
+				}
+			}
+			if problem != "" {
+				rejected[c.Name] = f.Path + ": " + problem
+			}
+		}
+	}
+	return nil
+}
+
+// strayDropIn finds a systemd drop-in for a unit outside the component.
+func strayDropIn(c component.Component, units []component.Unit) string {
+	for _, f := range c.Files {
+		if component.Classify(f.Path) != component.PlainDropIn {
+			continue
+		}
+		unit := strings.TrimSuffix(path.Dir(f.Path), ".d")
+		if !slices.ContainsFunc(units, func(u component.Unit) bool { return u.Name == unit }) {
+			return f.Path
+		}
+	}
+	return ""
+}

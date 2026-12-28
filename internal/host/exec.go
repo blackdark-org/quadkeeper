@@ -16,6 +16,16 @@ type output struct{ stdout, stderr string }
 func run(ctx context.Context, env []string, name string, args ...string) (output, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), env...)
+	return finish(cmd, name, args)
+}
+
+func runWithInput(ctx context.Context, input []byte, name string, args ...string) (output, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdin = bytes.NewReader(input)
+	return finish(cmd, name, args)
+}
+
+func finish(cmd *exec.Cmd, name string, args []string) (output, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

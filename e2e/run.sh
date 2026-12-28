@@ -22,6 +22,7 @@ compile=$!
 docker build --quiet --tag quadkeeper-e2e e2e >/dev/null
 wait "$build"
 wait "$compile"
+cp -R internal/render/testdata "$bin/testdata"
 chmod -R a+rX "$bin"
 
 docker run --detach --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp quadkeeper-e2e >/dev/null

@@ -17,6 +17,10 @@ type Settings struct {
 	Timeout time.Duration `json:"timeout"`
 	// ConfirmAfter is the least time between the first check and the confirmation.
 	ConfirmAfter time.Duration `json:"confirm_after"`
+	// RestartOn lists, by the file of a unit, further files whose change restarts it.
+	RestartOn map[string][]string `json:"restart_on,omitempty"`
+	// PodmanSecrets maps the name of a Podman secret to the key of its value.
+	PodmanSecrets map[string]string `json:"-"`
 }
 
 var DefaultSettings = Settings{Settle: 5 * time.Second, Timeout: 5 * time.Minute, ConfirmAfter: 10 * time.Minute}
@@ -39,6 +43,8 @@ func parseSettings(data []byte) (Settings, error) {
 			Timeout      duration `toml:"timeout"`
 			ConfirmAfter duration `toml:"confirm_after"`
 		} `toml:"health"`
+		RestartOn     map[string][]string `toml:"restart_on"`
+		PodmanSecrets map[string]string   `toml:"podman_secrets"`
 	}{OnFailure: "rollback"}
 	file.Health.Settle.Duration = DefaultSettings.Settle
 	file.Health.Timeout.Duration = DefaultSettings.Timeout
@@ -58,9 +64,11 @@ func parseSettings(data []byte) (Settings, error) {
 		return Settings{}, fmt.Errorf("timeout has to be longer than settle")
 	}
 	return Settings{
-		Hold:         file.OnFailure == "hold",
-		Settle:       file.Health.Settle.Duration,
-		Timeout:      file.Health.Timeout.Duration,
-		ConfirmAfter: file.Health.ConfirmAfter.Duration,
+		Hold:          file.OnFailure == "hold",
+		Settle:        file.Health.Settle.Duration,
+		Timeout:       file.Health.Timeout.Duration,
+		ConfirmAfter:  file.Health.ConfirmAfter.Duration,
+		RestartOn:     file.RestartOn,
+		PodmanSecrets: file.PodmanSecrets,
 	}, nil
 }
