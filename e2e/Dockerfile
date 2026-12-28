@@ -1,5 +1,5 @@
 FROM quay.io/fedora/fedora:44@sha256:edabade172976c6dae229b300a1f88edea804bc94e9836edb7304059eb3aa2a5
-RUN dnf -y -q install systemd podman passt fuse-overlayfs shadow-utils dbus-broker procps-ng skopeo && dnf clean all
+RUN dnf -y -q install systemd podman passt fuse-overlayfs shadow-utils dbus-broker procps-ng skopeo git-core && dnf clean all
 RUN skopeo copy -q docker://quay.io/prometheus/busybox:latest oci:/image:1
 RUN useradd -u 1001 home \
  && echo 'home:100000:65536' | tee /etc/subuid >/etc/subgid \

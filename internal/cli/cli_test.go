@@ -31,7 +31,7 @@ func TestPrintStatus(t *testing.T) {
 }
 
 func TestWrongUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"nope"}, {"run"}, {"run", "--nope"}, {"status", "extra"}} {
+	for _, args := range [][]string{nil, {"nope"}, {"run", "--nope"}, {"status", "extra"}} {
 		var stderr strings.Builder
 		if code := Main(t.Context(), args, &strings.Builder{}, &stderr); code != exitUsage || stderr.Len() == 0 {
 			t.Errorf("%q: exit code %d, message %q", args, code, stderr.String())

@@ -258,6 +258,33 @@ func TestServiceThatFailsIsHeld(t *testing.T) {
 	i.expectContains("app", i.status("app"), "held: ")
 }
 
+// The units in packaging run quadkeeper with a settings file and a repository that has to be fetched.
+func TestTimer(t *testing.T) {
+	i := newInstance(t)
+	units, config, packaged := "/etc/systemd/system", "/etc/quadkeeper", "/usr/local/bin/systemd/system"
+	if !isRoot {
+		units, config = os.Getenv("HOME")+"/.config/systemd/user", os.Getenv("HOME")+"/.config/quadkeeper"
+		packaged = "/usr/local/bin/systemd/user"
+	}
+	i.command("mkdir", "-p", units, config)
+	i.command("cp", packaged+"/quadkeeper.service", packaged+"/quadkeeper.timer", units)
+	if err := os.WriteFile(config+"/config.toml", []byte("repository = \""+i.repo+"\"\nbranch = \"master\"\nhost = \"e2e\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		i.command("systemctl", i.user("disable", "--now", "quadkeeper.timer")...)
+		i.command("rm", "-r", units+"/quadkeeper.service", units+"/quadkeeper.timer", config)
+	})
+	i.commit(map[string]string{"app/component.toml": quick, "app/e2e-app.service": sleeper})
+	i.command("systemctl", i.user("daemon-reload")...)
+	i.command("systemctl", i.user("enable", "--now", "quadkeeper.timer")...)
+	i.command("systemctl", i.user("start", "quadkeeper.service")...)
+	i.expect("app", i.status("app"), "unconfirmed: ")
+	i.expect("service", i.property("e2e-app.service", "ActiveState"), "active")
+	i.expect("timer", i.property("quadkeeper.timer", "ActiveState"), "active")
+	i.expect("result", i.property("quadkeeper.service", "Result"), "success")
+}
+
 func rebootRepository() string { return filepath.Join(os.Getenv("HOME"), "reboot-test") }
 
 // TestBeforeReboot has to stay the last test that runs before the reboot. TestAfterReboot continues once the host is up again.

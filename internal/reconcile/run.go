@@ -61,7 +61,12 @@ type Runner struct {
 type Snapshot struct {
 	Commit     string
 	Components []component.Component
+	// FetchError is why Commit may not be the newest one.
+	FetchError string
 }
+
+// Source reads what Git describes. It is called while no other run of the instance is active.
+type Source func(ctx context.Context) (Snapshot, error)
 
 type Options struct{ AllowEmpty bool }
 
@@ -82,7 +87,7 @@ type run struct {
 	secrets map[string]host.Secret
 }
 
-func (r *Runner) Run(ctx context.Context, snapshot Snapshot, options Options) error {
+func (r *Runner) Run(ctx context.Context, source Source, options Options) error {
 	unlock, err := host.Lock(r.Paths.Runtime)
 	if err != nil {
 		return err
@@ -93,6 +98,13 @@ func (r *Runner) Run(ctx context.Context, snapshot Snapshot, options Options) er
 	st, err := store.Load(r.User)
 	if err != nil {
 		return err
+	}
+	snapshot, err := source(ctx)
+	if err != nil {
+		return err
+	}
+	if snapshot.FetchError != "" {
+		r.Log("using commit %.8s, because fetching failed: %s", snapshot.Commit, snapshot.FetchError)
 	}
 	if len(snapshot.Components) == 0 && len(st.Components) > 0 && !options.AllowEmpty {
 		return ErrWouldRemoveAll
@@ -117,14 +129,20 @@ func (r *Runner) Run(ctx context.Context, snapshot Snapshot, options Options) er
 			return err
 		}
 	}
-	st.Commit = snapshot.Commit
+	st.Commit, st.FetchError = snapshot.Commit, snapshot.FetchError
 	st.LastRun = r.Now()
 	return errors.Join(append(slices.Collect(maps.Values(p.errs)), p.save())...)
 }
 
-// active returns the names of components the run may change.
+// active returns the names of components the run may change, dependencies first.
 func (p *run) active() []string {
-	return slices.DeleteFunc(slices.Sorted(maps.Keys(p.state.Components)), func(name string) bool {
+	ordered := component.Order(slices.Collect(maps.Keys(p.state.Components)), func(name string) []string {
+		if facts := p.state.Components[name]; facts != nil {
+			return facts.Settings.DependsOn
+		}
+		return nil
+	})
+	return slices.DeleteFunc(ordered, func(name string) bool {
 		return p.state.Components[name].Suspended || p.errs[name] != nil
 	})
 }
@@ -194,7 +212,14 @@ func (p *run) update(ctx context.Context) error {
 		if !slices.ContainsFunc(pending, func(c component.Component) bool { return c.Name == name }) {
 			return nil
 		}
-		if reason, isRejected := reasons[name]; isRejected {
+		reason, isRejected := reasons[name]
+		if !isRejected {
+			var err error
+			if reason, err = p.waitsFor(ctx, facts); err != nil {
+				return err
+			}
+		}
+		if reason != "" {
 			facts.Reason = reason
 		} else if err := p.install(ctx, c, p.units[name]); err != nil {
 			return err

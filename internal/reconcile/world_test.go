@@ -84,7 +84,7 @@ func (w *world) try(r repo, options reconcile.Options) error {
 	for name, f := range files {
 		snapshot.Components = append(snapshot.Components, component.New(name, f, "", w.secret))
 	}
-	return w.runner.Run(context.Background(), snapshot, options)
+	return w.runner.Run(context.Background(), func(context.Context) (reconcile.Snapshot, error) { return snapshot, nil }, options)
 }
 
 type options = reconcile.Options

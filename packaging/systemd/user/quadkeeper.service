@@ -1,0 +1,7 @@
+[Unit]
+Description=Update Podman services from Git
+Documentation=https://github.com/blackdark-org/quadkeeper
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/quadkeeper run

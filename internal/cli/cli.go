@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"text/tabwriter"
 	"time"
 
@@ -16,18 +17,21 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/host"
 	"github.com/blackdark-org/quadkeeper/internal/reconcile"
 	"github.com/blackdark-org/quadkeeper/internal/render"
+	"github.com/blackdark-org/quadkeeper/internal/settings"
 )
 
 const usage = `quadkeeper keeps the Podman services of this user in line with a Git repository.
 
 Usage:
-  quadkeeper run --repo <path> [--host <name>] [--allow-empty]
+  quadkeeper run [--allow-empty]        fetch the repository and update this user's components
   quadkeeper validate [--repo <path>]   check a repository for all hosts, for example in CI
   quadkeeper status [--json]
   quadkeeper retry <component>     try a failed version again
   quadkeeper suspend <component>   leave a component alone
   quadkeeper resume <component>    undo suspend
 
+run reads its settings from /etc/quadkeeper/config.toml, or for other users than root from
+~/.config/quadkeeper/config.toml. With --repo <path> it uses a local repository instead and needs no settings.
 retry, suspend and resume take effect with the next run.
 run and status exit with 1 when a component needs attention.
 `
@@ -68,25 +72,31 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 func runCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("run", stderr)
-	repo := flags.String("repo", "", "path of a local Git repository")
-	hostName := flags.String("host", "", "name of this host in hosts.toml (default: its host name)")
+	repo := flags.String("repo", "", "use this local Git repository instead of the one in the settings")
+	hostName := flags.String("host", "", "name of this host in hosts.toml (default: from the settings, or its host name)")
 	allowEmpty := flags.Bool("allow-empty", false, "remove all components when Git has none")
 	if code, ok := parse(flags, args); !ok {
 		return code
-	}
-	if *repo == "" {
-		fmt.Fprintln(stderr, "run: --repo is required")
-		return exitUsage
 	}
 	runner, err := newRunner(stdout)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	snapshot, err := readSnapshot(*repo, *hostName, runner.User)
+	load := settings.Load
+	if *repo != "" {
+		load = settings.LoadOptional
+	}
+	config, err := load(runner.Paths.Settings)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if err := runner.Run(ctx, snapshot, reconcile.Options{AllowEmpty: *allowEmpty}); err != nil {
+	if err := config.Export(); err != nil {
+		return fail(stderr, err)
+	}
+	if *hostName != "" {
+		config.Host = *hostName
+	}
+	if err := runner.Run(ctx, source(config, *repo, runner), reconcile.Options{AllowEmpty: *allowEmpty}); err != nil {
 		return fail(stderr, err)
 	}
 	status, err := runner.Status(ctx)
@@ -96,23 +106,38 @@ func runCommand(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	return exitCode(status)
 }
 
-func readSnapshot(repo, hostName, user string) (reconcile.Snapshot, error) {
-	if hostName == "" {
-		var err error
-		if hostName, err = os.Hostname(); err != nil {
-			return reconcile.Snapshot{}, err
+// source reads the components from localRepo, or from the repository in the settings if that is empty.
+func source(config settings.Settings, localRepo string, runner *reconcile.Runner) reconcile.Source {
+	remote := gitrepo.Remote{
+		URL: config.Repository, Branch: config.Branch,
+		Username: config.Git.Username, PasswordFile: config.Git.PasswordFile, SSHKeyFile: config.Git.SSHKeyFile,
+		Dir: filepath.Join(runner.Paths.State, "git"),
+	}
+	return func(ctx context.Context) (snapshot reconcile.Snapshot, err error) {
+		var tree gitrepo.Tree
+		var fetchError error
+		switch {
+		case localRepo != "":
+			tree, err = gitrepo.ReadLocal(localRepo, render.Paths...)
+		case config.Repository == "":
+			err = errors.New("the settings name no repository")
+		default:
+			tree, fetchError, err = remote.Read(ctx, render.Paths...)
 		}
+		if err != nil {
+			return snapshot, err
+		}
+		if fetchError != nil {
+			snapshot.FetchError = fetchError.Error()
+		}
+		repository, err := render.Load(tree)
+		if err != nil {
+			return snapshot, err
+		}
+		snapshot.Commit = tree.Commit
+		snapshot.Components, err = repository.Components(render.Instance{Host: config.Host, User: runner.User}, render.Decrypt)
+		return snapshot, err
 	}
-	tree, err := gitrepo.ReadLocal(repo, render.Paths...)
-	if err != nil {
-		return reconcile.Snapshot{}, err
-	}
-	repository, err := render.Load(tree)
-	if err != nil {
-		return reconcile.Snapshot{}, err
-	}
-	components, err := repository.Components(render.Instance{Host: hostName, User: user}, render.Decrypt)
-	return reconcile.Snapshot{Commit: tree.Commit, Components: components}, err
 }
 
 func validateCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -242,6 +267,9 @@ func newRunner(log io.Writer) (*reconcile.Runner, error) {
 }
 
 func printStatus(w io.Writer, status reconcile.Status) error {
+	if status.FetchError != "" {
+		fmt.Fprintf(w, "The repository could not be fetched, this is commit %.8s: %s\n\n", status.Commit, status.FetchError)
+	}
 	if len(status.Components) == 0 {
 		_, err := fmt.Fprintln(w, "no components")
 		return err

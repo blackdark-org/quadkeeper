@@ -12,6 +12,7 @@ import (
 type Status struct {
 	User       string            `json:"user"`
 	Commit     string            `json:"commit"`
+	FetchError string            `json:"fetch_error,omitempty"`
 	LastRun    time.Time         `json:"last_run,omitzero"`
 	Components []ComponentStatus `json:"components"`
 }
@@ -32,7 +33,7 @@ type ServiceStatus struct {
 
 // NeedsAttention tells whether something is not as Git describes it.
 func (s Status) NeedsAttention() bool {
-	return slices.ContainsFunc(s.Components, func(c ComponentStatus) bool {
+	return s.FetchError != "" || slices.ContainsFunc(s.Components, func(c ComponentStatus) bool {
 		if c.State == state.Suspended {
 			return false
 		}
@@ -46,7 +47,7 @@ func (r *Runner) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	status := Status{User: st.User, Commit: st.Commit, LastRun: st.LastRun, Components: []ComponentStatus{}}
+	status := Status{User: st.User, Commit: st.Commit, FetchError: st.FetchError, LastRun: st.LastRun, Components: []ComponentStatus{}}
 	var names []string
 	for _, facts := range st.Components {
 		if facts.Installed == nil {

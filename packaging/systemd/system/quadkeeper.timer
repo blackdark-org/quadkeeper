@@ -1,0 +1,10 @@
+[Unit]
+Description=Update Podman services from Git regularly
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

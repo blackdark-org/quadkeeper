@@ -17,6 +17,8 @@ type Settings struct {
 	Timeout time.Duration `json:"timeout"`
 	// ConfirmAfter is the least time between the first check and the confirmation.
 	ConfirmAfter time.Duration `json:"confirm_after"`
+	// DependsOn names the components that have to run before this one is updated.
+	DependsOn []string `json:"depends_on,omitempty"`
 	// RestartOn lists, by the file of a unit, further files whose change restarts it.
 	RestartOn map[string][]string `json:"restart_on,omitempty"`
 	// PodmanSecrets maps the name of a Podman secret to the key of its value.
@@ -37,7 +39,8 @@ func (d *duration) UnmarshalText(text []byte) (err error) {
 
 func parseSettings(data []byte) (Settings, error) {
 	file := struct {
-		OnFailure string `toml:"on_failure"`
+		DependsOn []string `toml:"depends_on"`
+		OnFailure string   `toml:"on_failure"`
 		Health    struct {
 			Settle       duration `toml:"settle"`
 			Timeout      duration `toml:"timeout"`
@@ -68,6 +71,7 @@ func parseSettings(data []byte) (Settings, error) {
 		Settle:        file.Health.Settle.Duration,
 		Timeout:       file.Health.Timeout.Duration,
 		ConfirmAfter:  file.Health.ConfirmAfter.Duration,
+		DependsOn:     file.DependsOn,
 		RestartOn:     file.RestartOn,
 		PodmanSecrets: file.PodmanSecrets,
 	}, nil
