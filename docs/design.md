@@ -333,7 +333,7 @@ Edited or deleted files are restored, and services that are not running are star
 
 **State changes.** At the end of a run, the state, the version and the failing services of each component are compared with what the last run reported. A difference is logged and sent as a notification, once. So a service that fails long after its confirmation is reported as well. Runs that end with an error are reported when that begins and when it is over; a repository that cannot be fetched counts after an hour.
 
-**Notifications** go to an [Apprise API](https://github.com/caronc/apprise-api) server, one message per run. Changes wait in the state file until Apprise accepts them, at most 100. When Apprise reaches only some of its services, the message is sent three times at most, because each attempt repeats it for the others. Run Apprise on another machine than the one it reports about.
+**Notifications** go to an [Apprise API](https://github.com/caronc/apprise-api) server, one message per run. Changes wait in the state file until Apprise accepts them, at most 100. When Apprise reaches only some of its services, the message is sent three times at most, because each attempt repeats it for the others. Discord refuses messages over 2000 characters, which a first run with many components exceeds: add `overflow=split` to its address in Apprise. Run Apprise on another machine than the one it reports about.
 
 **Metrics** for Prometheus are written to a file after every run, for the textfile collector of the node exporter, or served by `serve`. They all have the label `user`, so the files of several instances on a host do not collide.
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -252,6 +253,25 @@ func TestSecondRunWaits(t *testing.T) {
 	w.apply(repo{"web/web.container": container("app:1")})
 	if !unlocked.Load() {
 		t.Error("the run did not wait")
+	}
+}
+
+// The umask belongs to the whole process, so this test cannot run in parallel.
+func TestContainersCanReadConfigDespiteAStrictUmask(t *testing.T) {
+	defer syscall.Umask(syscall.Umask(0o077))
+	w := newWorld(t)
+
+	w.apply(repo{"web/web.container": container("app:1"), "web/conf/sub/a": "1"})
+
+	for path, want := range map[string]os.FileMode{"web": 0o700, "web/conf": 0o755, "web/conf/sub": 0o755, "web/conf/sub/a": 0o644} {
+		info, err := os.Stat(w.quadletFile(path))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
 	}
 }
 

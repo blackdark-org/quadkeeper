@@ -1,6 +1,8 @@
 package state
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -91,7 +93,7 @@ func writeAll(root string, files []component.File, write func(string, []byte, os
 	}
 	for _, f := range files {
 		target := filepath.Join(root, f.Path)
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		if err := makeReadable(root, filepath.Dir(target)); err != nil {
 			return err
 		}
 		if err := write(target, f.Data, Mode(f)); err != nil {
@@ -99,4 +101,23 @@ func writeAll(root string, files []component.File, write func(string, []byte, os
 		}
 	}
 	return nil
+}
+
+// makeReadable creates the missing directories between root and dir. Chmod, because a strict umask of the caller would
+// lock out the containers that mount them.
+func makeReadable(root, dir string) error {
+	if dir == filepath.Clean(root) {
+		return nil
+	}
+	if err := makeReadable(root, filepath.Dir(dir)); err != nil {
+		return err
+	}
+	err := os.Mkdir(dir, 0o755)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.Chmod(dir, 0o755)
 }
