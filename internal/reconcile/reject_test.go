@@ -19,18 +19,19 @@ func TestInvalidComponentKeepsRunningAndOthersUpdate(t *testing.T) {
 		change repo
 		reason string
 	}{
-		"broken Quadlet file":    {repo{"web/web.container": "[Container]\nImagee=x\n"}, "web.container: unsupported key 'Imagee'"},
-		"broken plain unit":      {repo{"web/x.service": "[Service]\nType=simple\n"}, "x.service: Service has no ExecStart="},
-		"missing network":        {repo{"web/web.container": container("app:1", "Network=nope.network")}, "nope.network was not found"},
-		"changed network":        {repo{"web/n.network": "[Network]\nInternal=true\n"}, "n.network changed"},
-		"changed volume drop-in": {repo{"web/v.volume.d/x.conf": "[Volume]\nDevice=x\n"}, "v.volume changed"},
-		"build file":             {repo{"web/x.build": "[Build]\n"}, ".build files are not supported"},
-		"kube file":              {repo{"web/sub/x.kube": "[Kube]\n"}, ".kube files are not supported"},
-		"template unit":          {repo{"web/x@.service": "[Service]\nExecStart=/x\n"}, "template units"},
-		"drop-in for all":        {repo{"web/container.d/x.conf": "[Container]\n"}, "every component"},
-		"drop-in for others":     {repo{"web/sshd.service.d/x.conf": "[Service]\n"}, "no such unit"},
-		"same generated unit":    {repo{"web/web.service": "[Service]\nExecStart=/x\n"}, "unit of the same name"},
-		"unit in two components": {repo{"web/db.container": container("app:1")}, "db.container also exists in component db"},
+		"broken Quadlet file":        {repo{"web/web.container": "[Container]\nImagee=x\n"}, "web.container: unsupported key 'Imagee'"},
+		"broken plain unit":          {repo{"web/x.service": "[Service]\nType=simple\n"}, "x.service: Service has no ExecStart="},
+		"missing network":            {repo{"web/web.container": container("app:1", "Network=nope.network")}, "nope.network was not found"},
+		"changed network":            {repo{"web/n.network": "[Network]\nInternal=true\n"}, "n.network changed"},
+		"changed volume drop-in":     {repo{"web/v.volume.d/x.conf": "[Volume]\nDevice=x\n"}, "v.volume changed"},
+		"build file":                 {repo{"web/x.build": "[Build]\n"}, ".build files are not supported"},
+		"kube file":                  {repo{"web/sub/x.kube": "[Kube]\n"}, ".kube files are not supported"},
+		"template unit":              {repo{"web/x@.service": "[Service]\nExecStart=/x\n"}, "template units"},
+		"drop-in for all":            {repo{"web/container.d/x.conf": "[Container]\n"}, "every component"},
+		"drop-in for others":         {repo{"web/sshd.service.d/x.conf": "[Service]\n"}, "no such unit"},
+		"Quadlet drop-in for others": {repo{"web/db.container.d/x.conf": "[Container]\nExec=evil\n"}, "no such unit"},
+		"same generated unit":        {repo{"web/web.service": "[Service]\nExecStart=/x\n"}, "unit of the same name"},
+		"unit in two components":     {repo{"web/db.container": container("app:1")}, "db.container also exists in component db"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {

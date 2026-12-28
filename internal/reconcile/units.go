@@ -158,14 +158,16 @@ func (k checker) verifyPlainUnits(ctx context.Context, stage, candidates []compo
 	return nil
 }
 
-// strayDropIn finds a systemd drop-in for a unit outside the component.
+// strayDropIn finds a drop-in for a unit outside the component.
 func strayDropIn(c component.Component, units []component.Unit) string {
 	for _, f := range c.Files {
-		if component.Classify(f.Path) != component.PlainDropIn {
+		kind, unit := component.Classify(f.Path), strings.TrimSuffix(path.Dir(f.Path), ".d")
+		if kind != component.PlainDropIn && kind != component.QuadletDropIn {
 			continue
 		}
-		unit := strings.TrimSuffix(path.Dir(f.Path), ".d")
-		if !slices.ContainsFunc(units, func(u component.Unit) bool { return u.Name == unit }) {
+		if !slices.ContainsFunc(units, func(u component.Unit) bool {
+			return kind == component.PlainDropIn && u.Name == unit || kind == component.QuadletDropIn && u.Source == unit
+		}) {
 			return f.Path
 		}
 	}
