@@ -102,7 +102,7 @@ func newInstance(log io.Writer, load func(string) (settings.Settings, error), ho
 	if n := config.Notifications; n.URL != "" || n.URLFile != "" {
 		runner.Notify = notify.Apprise{
 			URL: n.URL, URLFile: n.URLFile, Tag: n.Tag, OnlyProblems: n.OnlyProblems,
-			Sender: fmt.Sprintf("%s (%s)", config.Host, runner.User),
+			Sender: fmt.Sprintf("%s (%s)", config.Host, runner.User), Repository: config.Repository,
 		}.Send
 	}
 	return instance{runner, config}, nil

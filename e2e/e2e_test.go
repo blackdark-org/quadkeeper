@@ -414,7 +414,7 @@ func TestServe(t *testing.T) {
 		t.Fatalf("webhook: %v, %v", response, err)
 	}
 	_ = response.Body.Close()
-	expectMessage("bad: pending")
+	expectMessage("**bad** pending")
 	i.expectContains("metrics", i.command("curl", "-s", "http://"+address+"/metrics"), `component="bad",state="pending"} 1`)
 	journal := i.command("journalctl", i.user("--no-pager", "--output=cat", "--unit=quadkeeper-serve.service")...)
 	i.expectContains("journal", journal, `"msg":"state changed","component":"bad","state":"pending"`)

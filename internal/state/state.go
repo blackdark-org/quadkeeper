@@ -149,6 +149,19 @@ func (c Change) IsRecovery() bool {
 	return c.Previous != nil && c.Previous.NeedsAttention() && !c.Now.NeedsAttention()
 }
 
+// Queue adds a change to those that wait to be sent. It replaces an earlier one of the same component.
+func Queue(waiting []Change, change Change) []Change {
+	i := slices.IndexFunc(waiting, func(c Change) bool { return c.Component == change.Component })
+	if i < 0 {
+		return append(waiting, change)
+	}
+	// Trouble that is over must stay visible, or nobody learns about the recovery.
+	if change.Previous == nil || !change.Previous.NeedsAttention() {
+		change.Previous = waiting[i].Previous
+	}
+	return append(slices.Delete(waiting, i, i+1), change)
+}
+
 // Status follows the table in docs/design.md, "Component states".
 func (c Component) Status() Status {
 	installed := c.Installed != nil && c.Installed.Passed

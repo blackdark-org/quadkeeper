@@ -19,6 +19,7 @@ var (
 	updated  = state.Change{Component: "db", Previous: &ready, Now: state.Condition{Status: state.Unconfirmed}}
 	rolled   = state.Change{Component: "web", Previous: &ready, Now: back}
 	broken   = state.Change{Component: "db", Previous: &ready, Now: state.Condition{Status: state.Ready, Problems: []string{"db.service is unhealthy"}}}
+	failing  = state.Change{Now: state.Condition{Status: state.RunsFail, Reason: "a *b*\n`c` d"}}
 	repaired = state.Change{Component: "web", Previous: &back, Now: ready}
 )
 
@@ -26,35 +27,55 @@ func TestSend(t *testing.T) {
 	for name, test := range map[string]struct {
 		changes      []state.Change
 		onlyProblems bool
-		want         string
+		want         message
 	}{
 		"one change": {[]state.Change{updated}, false,
-			`{"title":"nas (root): db unconfirmed","body":"db: unconfirmed (was ready)","type":"info","tag":"ops"}`},
-		"the worst decides": {[]state.Change{rolled, updated}, false,
-			`{"title":"nas (root): 2 changes","body":"web: rolled back (was ready), commit 01234567\n  web.service failed\ndb: unconfirmed (was ready)","type":"warning","tag":"ops"}`},
+			message{Title: "🔄 nas (root): db unconfirmed", Body: "- 🔄 **db** unconfirmed (was ready)", Type: "info"}},
+		"the worst comes first": {[]state.Change{updated, rolled, broken}, false,
+			message{Title: "❌ nas (root): 3 changes", Type: "failure", Body: "- ❌ **db** does not work (was ready)\n  - `db.service is unhealthy`\n" +
+				"- ⏪ **web** rolled back (was ready) · [`01234567`](https://github.com/me/services/commit/0123456789abcdef)\n  - `web.service failed`\n" +
+				"- 🔄 **db** unconfirmed (was ready)"}},
 		"only problems": {[]state.Change{updated, rolled}, true,
-			`{"title":"nas (root): web rolled back","body":"web: rolled back (was ready), commit 01234567\n  web.service failed","type":"warning","tag":"ops"}`},
+			message{Title: "⏪ nas (root): web rolled back", Type: "warning", Body: "- ⏪ **web** rolled back (was ready)\n  - `web.service failed`\n\n" +
+				"Commit [`01234567`](https://github.com/me/services/commit/0123456789abcdef)"}},
 		"recovery is not left out": {[]state.Change{repaired}, true,
-			`{"title":"nas (root): web ready","body":"web: ready (was rolled back)","type":"success","tag":"ops"}`},
-		"a service that fails later": {[]state.Change{broken}, true,
-			`{"title":"nas (root): db does not work","body":"db: does not work\n  db.service is unhealthy","type":"failure","tag":"ops"}`},
-		"nothing left": {[]state.Change{updated}, true, ""},
+			message{Title: "✅ nas (root): web ready", Body: "- ✅ **web** ready (was rolled back)", Type: "success"}},
+		"text of other programs is not Markdown": {[]state.Change{failing}, false,
+			message{Title: "❌ nas (root): runs fail", Body: "- ❌ runs fail\n  - `a *b* 'c' d`", Type: "failure"}},
+		"nothing left": {[]state.Change{updated}, true, message{}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := ""
+			var got message
 			server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-				var body json.RawMessage
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
+				if err := json.NewDecoder(r.Body).Decode(&got); err != nil || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 					t.Errorf("%s with %q: %v", r.Method, r.Header.Get("Content-Type"), err)
 				}
-				got = string(body)
 			}))
 			defer server.Close()
-			a := Apprise{URL: server.URL, Tag: "ops", OnlyProblems: test.onlyProblems, Sender: "nas (root)"}
+			a := Apprise{URL: server.URL, Tag: "ops", OnlyProblems: test.onlyProblems, Sender: "nas (root)", Repository: "git@github.com:me/services.git"}
+			if test.want.Title != "" {
+				test.want.Tag, test.want.Format = "ops", "markdown"
+			}
 			if err := a.Send(t.Context(), test.changes); err != nil || got != test.want {
-				t.Errorf("got %s, %v\nwant %s", got, err, test.want)
+				t.Errorf("got %+v, %v\nwant %+v", got, err, test.want)
 			}
 		})
+	}
+}
+
+func TestCommitPage(t *testing.T) {
+	for repository, want := range map[string]string{
+		"https://github.com/me/services":             "https://github.com/me/services/commit/c0ffee",
+		"ssh://git@github.com/me/services.git":       "https://github.com/me/services/commit/c0ffee",
+		"git@gitlab.com:group/sub/services.git":      "https://gitlab.com/group/sub/services/-/commit/c0ffee",
+		"ssh://git@codeberg.org:22/me/services.git":  "https://codeberg.org/me/services/commit/c0ffee",
+		"https://me:hunter2@github.com/me/services/": "https://github.com/me/services/commit/c0ffee",
+		"ssh://git@git.example.org:2222/me/services": "",
+		"/srv/git/services":                          "",
+	} {
+		if got := commitPage(repository, "c0ffee"); got != want {
+			t.Errorf("%s: got %q, want %q", repository, got, want)
+		}
 	}
 }
 
