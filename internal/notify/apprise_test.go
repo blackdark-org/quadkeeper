@@ -74,6 +74,8 @@ func TestCommitPage(t *testing.T) {
 		"git@GitHub.com:/me/services.git":            "https://github.com/me/services/commit/c0ffee",
 		"file://github.com/me/services":              "",
 		"https://github.com/me":                      "",
+		"git@gitlab.com:2024/sub/services.git":       "https://gitlab.com/2024/sub/services/-/commit/c0ffee",
+		"github.com/me/services":                     "",
 		"/srv/git/services":                          "",
 	} {
 		if got := commitPage(repository, "c0ffee"); got != want {

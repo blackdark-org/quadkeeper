@@ -151,6 +151,7 @@ func (c Change) IsRecovery() bool {
 
 // Queue adds a change to those that wait to be sent. It replaces the earlier ones of the same component.
 func Queue(waiting []Change, change Change) []Change {
+	waiting = slices.Clone(waiting)
 	for i := len(waiting) - 1; i >= 0; i-- {
 		if waiting[i].Component != change.Component {
 			continue

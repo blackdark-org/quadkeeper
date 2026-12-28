@@ -124,8 +124,9 @@ func (a Apprise) commit(id string) string {
 	return short
 }
 
-// remoteAddress finds the host and the path in https://host/path, ssh://git@host:22/path and git@host:path.
-var remoteAddress = regexp.MustCompile(`^(?:(?:https?|ssh)://)?(?:[^@/]+@)?([^:/]+)(?::\d+/|[:/])/*([^/]+/.+?)(?:\.git)?/*$`)
+// remoteAddress finds the host and the path in https://host/path and ssh://git@host:22/path, or in git@host:path.
+var remoteAddress = regexp.MustCompile(
+	`^(?:(?:https?|ssh)://(?:[^@/]+@)?([^:/]+)(?::\d+)?/|(?:[^@/]+@)?([^:/]+):)/*([^/]+/.+?)(?:\.git)?/*$`)
 
 // commitPage is empty for hosts whose web pages are unknown.
 func commitPage(repository, id string) string {
@@ -133,7 +134,7 @@ func commitPage(repository, id string) string {
 	if m == nil {
 		return ""
 	}
-	host, path := strings.ToLower(m[1]), m[2]
+	host, path := strings.ToLower(m[1]+m[2]), m[3]
 	infix, known := map[string]string{"github.com": "/commit/", "gitlab.com": "/-/commit/", "codeberg.org": "/commit/"}[host]
 	if !known {
 		return ""
