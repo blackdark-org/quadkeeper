@@ -190,3 +190,14 @@ func TestProtectedImagesAreReleased(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceOnANetworkByItsPodmanName(t *testing.T) {
+	t.Parallel()
+	r := repo{"net/component.toml": "recreate_networks = true\n", "net/shared.network": "[Network]\n", "web/web.container": container("app:1", "Network=systemd-shared")}
+	w := installed(t, r)
+	w.apply(r.with(repo{"net/shared.network": "[Network]\nSubnet=2\n"}))
+	w.expectState("net", state.Unconfirmed, "")
+	w.expectNetwork("Subnet=2")
+	w.expectRuns("web.service", "@sha256:app1")
+	w.expectStarts(map[string]int{"web.service": 2})
+}

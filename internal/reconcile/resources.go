@@ -41,17 +41,22 @@ func (p *run) foreignNetworkUser(ctx context.Context, network string) (string, e
 		return "", err
 	}
 	for _, user := range users {
-		isOurs := false
-		for _, facts := range p.state.Components {
-			for _, installation := range facts.Owned() {
-				isOurs = isOurs || slices.ContainsFunc(installation.Units, func(u component.Unit) bool { return u.Name == user })
-			}
-		}
-		if !isOurs {
+		if !p.ownsUnit(user) {
 			return user, nil
 		}
 	}
 	return "", nil
+}
+
+func (p *run) ownsUnit(name string) bool {
+	for _, facts := range p.state.Components {
+		for _, installation := range facts.Owned() {
+			if slices.ContainsFunc(installation.Units, func(u component.Unit) bool { return u.Name == name }) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // changedNetworks returns the networks of old that have to go before next can be started.
@@ -97,6 +102,14 @@ func (p *run) removeNetworks(ctx context.Context, old component.Component, insta
 		}
 		name := old.ResourceName(file)
 		p.log(old.Name, "recreating a network", "network", name)
+		// Containers that name the network as Podman does have no dependency on its unit.
+		users, err := p.Podman.NetworkUsers(ctx, name)
+		if err != nil {
+			return "", err
+		}
+		if err := p.Systemd.Stop(ctx, slices.DeleteFunc(users, func(user string) bool { return !p.ownsUnit(user) })...); err != nil {
+			return "", err
+		}
 		if err := p.Podman.DeleteNetwork(ctx, name); err != nil {
 			return fmt.Sprintf("the network %s cannot be deleted: %v", name, err), nil
 		}
