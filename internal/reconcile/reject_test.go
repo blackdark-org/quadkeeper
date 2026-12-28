@@ -42,11 +42,11 @@ func TestInvalidComponentKeepsRunningAndOthersUpdate(t *testing.T) {
 			w.apply(r.with(test.change).with(repo{"other/other.container": container("app:2")}))
 
 			w.expectState("web", state.Pending, test.reason)
-			w.expectState("other", state.Ready, "")
+			w.expectState("other", state.Unconfirmed, "")
 			w.expectStarts(map[string]int{"web.service": 1, "db.service": 1, "other.service": 2})
 
 			w.apply(r)
-			w.expectState("web", state.Ready, "")
+			w.expectState("web", state.Unconfirmed, "")
 			w.expectStarts(map[string]int{"web.service": 1})
 		})
 	}
@@ -149,7 +149,7 @@ func TestRenamingTheOnlyComponent(t *testing.T) {
 	w := newWorld(t)
 	w.apply(repo{"old/web.container": container("app:1")})
 	w.apply(repo{"new/web.container": container("app:1")})
-	w.expectState("new", state.Ready, "")
+	w.expectState("new", state.Unconfirmed, "")
 	if !w.host.Active("web.service") || w.exists(w.quadletFile("old")) {
 		t.Error("the rename was not finished")
 	}
@@ -161,10 +161,13 @@ func TestMovedUnitWaitsForTheOldComponent(t *testing.T) {
 	r := repo{"b/web.container": container("app:1"), "b/keep.container": container("app:1"), "a/a.container": container("app:1")}
 	w.apply(r)
 	moved := r.without("b/web").with(repo{"a/web.container": container("app:1")})
+	w.confirm(r)
 	w.apply(moved)
 	w.expectState("a", state.Pending, "web.container still belongs to component b")
 	w.apply(moved)
-	w.expectState("a", state.Ready, "")
+	w.expectState("a", state.Pending, "still belongs to component b") // a rollback of b would bring it back
+	w.confirm(moved)
+	w.expectState("a", state.Unconfirmed, "")
 	if !w.host.Active("web.service") {
 		t.Error("web does not run")
 	}
@@ -233,5 +236,5 @@ func TestValidComponentWorksWithTheInstalledVersionOfARejectedOne(t *testing.T) 
 	w.apply(r)
 	w.apply(r.with(repo{"net/x.kube": "", "web/web.container": container("app:2", "Network=shared.network")}))
 	w.expectState("net", state.Pending, ".kube")
-	w.expectState("web", state.Ready, "")
+	w.expectState("web", state.Unconfirmed, "")
 }

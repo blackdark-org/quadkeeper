@@ -31,7 +31,8 @@ type Systemd interface {
 type Podman interface {
 	Exists(ctx context.Context, reference string) (bool, error)
 	Pull(ctx context.Context, image component.Image, reference string) error
-	Digest(ctx context.Context, reference string) (string, error)
+	Inspect(ctx context.Context, reference string) (host.Image, error)
+	Health(ctx context.Context) (map[string]host.Health, error)
 }
 
 type Quadlet interface {
@@ -46,11 +47,11 @@ type Runner struct {
 	Quadlet Quadlet
 	Paths   host.Paths
 	User    string
-	// StartTimeout is how long the services of a component may take to start.
-	StartTimeout time.Duration
-	Now          func() time.Time
-	Sleep        func(time.Duration)
-	Log          func(format string, args ...any)
+	Now     func() time.Time
+	Sleep   func(time.Duration)
+	Log     func(format string, args ...any)
+	// Step is called before every change to files. Tests use it to kill a run there.
+	Step func(name string)
 }
 
 type Options struct{ AllowEmpty bool }
@@ -64,7 +65,10 @@ type run struct {
 	state  *state.State
 	commit string
 	wanted []component.Component
-	units  map[string][]component.Unit
+	boot   string
+	// errs holds unexpected errors by component. The rest of the run leaves these components alone.
+	errs  map[string]error
+	units map[string][]component.Unit
 }
 
 func (r *Runner) Run(ctx context.Context, snapshot gitrepo.Snapshot, options Options) error {
@@ -82,27 +86,91 @@ func (r *Runner) Run(ctx context.Context, snapshot gitrepo.Snapshot, options Opt
 	if len(snapshot.Components) == 0 && len(st.Components) > 0 && !options.AllowEmpty {
 		return ErrWouldRemoveAll
 	}
+	boot, err := host.Boot(r.Paths.Runtime)
+	if err != nil {
+		return err
+	}
 
-	p := &run{Runner: r, store: store, state: st, commit: snapshot.Commit, wanted: snapshot.Components}
+	p := &run{Runner: r, store: store, state: st, commit: snapshot.Commit, wanted: snapshot.Components, boot: boot, errs: map[string]error{}}
 	for _, c := range p.wanted {
-		if st.Components[c.Name] == nil {
-			st.Components[c.Name] = &state.Component{}
+		p.want(c)
+	}
+	// The order matters, see "A run" in docs/design.md.
+	for _, step := range []func(context.Context) error{p.finishInterrupted, p.removeGone, p.confirm, p.update, p.repair} {
+		if err := step(ctx); err != nil {
+			return err
 		}
-		st.Components[c.Name].Want(c.Version(st.VersionKey))
 	}
-	if err := p.removeGone(ctx); err != nil {
-		return err
-	}
-	if err := p.update(ctx); err != nil {
-		return err
+	for name, facts := range st.Components {
+		if err := store.Clean(name, facts); err != nil {
+			return err
+		}
 	}
 	st.Commit = snapshot.Commit
 	st.LastRun = r.Now()
-	return store.Save(st)
+	return errors.Join(append(slices.Collect(maps.Values(p.errs)), p.save())...)
+}
+
+// active returns the names of components the run may change.
+func (p *run) active() []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(p.state.Components)), func(name string) bool {
+		return p.state.Components[name].Suspended || p.errs[name] != nil
+	})
+}
+
+// each calls do for all active components, so that an error in one does not stop the others.
+func (p *run) each(ctx context.Context, do func(name string, facts *state.Component) error) error {
+	for _, name := range p.active() {
+		if err := do(name, p.state.Components[name]); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			p.errs[name] = fmt.Errorf("component %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func (p *run) step(name string) {
+	if p.Step != nil {
+		p.Step(name)
+	}
+}
+
+func (p *run) save() error {
+	p.step("save state")
+	return p.store.Save(p.state)
+}
+
+func (p *run) want(c component.Component) {
+	facts := p.state.Components[c.Name]
+	if facts == nil {
+		facts = &state.Component{Settings: component.DefaultSettings}
+		p.state.Components[c.Name] = facts
+	}
+	if c.Problem == "" {
+		facts.Settings = c.Settings
+	}
+	facts.Want(c.Version(p.state.VersionKey))
+}
+
+func (p *run) find(name string) (component.Component, bool) {
+	i := slices.IndexFunc(p.wanted, func(c component.Component) bool { return c.Name == name })
+	if i < 0 {
+		return component.Component{}, false
+	}
+	return p.wanted[i], true
+}
+
+func (p *run) isWanted(name string) bool {
+	_, ok := p.find(name)
+	return ok
 }
 
 func (p *run) update(ctx context.Context) error {
-	pending := p.pending()
+	pending := slices.DeleteFunc(slices.Clone(p.wanted), func(c component.Component) bool {
+		return p.errs[c.Name] != nil || p.state.Components[c.Name].Status() != state.Pending
+	})
 	if len(pending) == 0 {
 		return nil
 	}
@@ -110,60 +178,51 @@ func (p *run) update(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, c := range pending {
-		facts := p.state.Components[c.Name]
-		reason, blocked := reasons[c.Name]
-		if !blocked {
-			reason, err = p.install(ctx, c)
-			if err != nil {
-				return fmt.Errorf("component %s: %w", c.Name, err)
-			}
+	return p.each(ctx, func(name string, facts *state.Component) error {
+		c, _ := p.find(name)
+		if !slices.ContainsFunc(pending, func(c component.Component) bool { return c.Name == name }) {
+			return nil
 		}
-		facts.Reason = reason
-		if err := p.store.Save(p.state); err != nil {
+		if reason, isRejected := reasons[name]; isRejected {
+			facts.Reason = reason
+		} else if err := p.install(ctx, c, p.units[name]); err != nil {
 			return err
 		}
-		if err := p.store.Clean(c.Name, facts); err != nil {
-			return err
-		}
-		if reason == "" {
-			p.Log("%s: installed", c.Name)
+		if problem := facts.Explain(); problem != "" {
+			p.Log("%s: %s: %s", name, facts.Status(), problem)
 		} else {
-			p.Log("%s: %s: %s", c.Name, facts.Status(), reason)
+			p.Log("%s: installed", name)
 		}
-	}
-	return nil
-}
-
-func (p *run) pending() []component.Component {
-	var pending []component.Component
-	for _, c := range p.wanted {
-		if p.state.Components[c.Name].Status() == state.Pending {
-			pending = append(pending, c)
-		}
-	}
-	return pending
+		return p.save()
+	})
 }
 
 func (p *run) removeGone(ctx context.Context) error {
-	for _, name := range slices.Sorted(maps.Keys(p.state.Components)) {
-		facts := p.state.Components[name]
-		isWanted := slices.ContainsFunc(p.wanted, func(c component.Component) bool { return c.Name == name })
-		if isWanted || facts.Suspended {
-			continue
+	return p.each(ctx, func(name string, facts *state.Component) error {
+		if p.isWanted(name) {
+			return nil
 		}
-		if err := p.remove(ctx, name, facts); err != nil {
-			return fmt.Errorf("remove component %s: %w", name, err)
-		}
-		delete(p.state.Components, name)
-		if err := p.store.Save(p.state); err != nil {
+		facts.Removing = true
+		if err := p.save(); err != nil {
 			return err
 		}
-		if err := p.store.Clean(name, nil); err != nil {
-			return err
-		}
-		p.Log("%s: removed", name)
+		return p.removeComponent(ctx, name)
+	})
+}
+
+func (p *run) removeComponent(ctx context.Context, name string) error {
+	if err := p.remove(ctx, name, p.state.Components[name]); err != nil {
+		return fmt.Errorf("remove: %w", err)
 	}
+	delete(p.state.Components, name)
+	if err := p.save(); err != nil {
+		return err
+	}
+	p.step("delete saved versions")
+	if err := p.store.Clean(name, nil); err != nil {
+		return err
+	}
+	p.Log("%s: removed", name)
 	return nil
 }
 

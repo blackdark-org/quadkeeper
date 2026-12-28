@@ -20,6 +20,8 @@ type Image struct {
 	LocalOnly bool
 }
 
+func (i Image) UsedBy(container string) bool { return slices.Contains(i.Containers, container) }
+
 // Images lists the images of all containers. all holds every component, because an .image file may belong to another one.
 func (c Component) Images(all []Component) ([]Image, error) {
 	var images []Image
@@ -67,6 +69,22 @@ func (c Component) quadlet(source string) (unitfile.File, error) {
 	return c.merge(f.Data, source+".d")
 }
 
+// HasHealthcheck tells whether Podman checks the container that source defines.
+func (c Component) HasHealthcheck(source string, inImage bool) bool {
+	unit, err := c.quadlet(source)
+	if err != nil {
+		return false
+	}
+	switch command := unit.Last("Container", "HealthCmd"); command {
+	case "":
+		return inImage
+	case "none":
+		return false
+	default:
+		return true
+	}
+}
+
 func HasDigest(reference string) bool { return strings.Contains(reference, "@") }
 
 // Pinned returns the component with a drop-in for each container whose image is only named by tag.
@@ -84,5 +102,12 @@ func (c Component) Pinned(images []Image, digests map[string]string) Component {
 		}
 	}
 	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	return Component{Name: c.Name, Files: files}
+	c.Files = files
+	return c
+}
+
+// Unpinned undoes Pinned, so that Images returns what the units name.
+func (c Component) Unpinned() Component {
+	c.Files = slices.DeleteFunc(slices.Clone(c.Files), func(f File) bool { return path.Base(f.Path) == pinFile })
+	return c
 }

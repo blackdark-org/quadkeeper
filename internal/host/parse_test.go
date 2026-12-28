@@ -11,6 +11,7 @@ func TestParseShow(t *testing.T) {
 	text := `LoadState=loaded
 ActiveState=deactivating
 SubState=stop-sigterm
+NRestarts=3
 Job=412
 FragmentPath=/run/systemd/generator/web.service
 SourcePath=/etc/containers/systemd/quadkeeper/web/web.container
@@ -26,7 +27,7 @@ InvocationID=
 `
 	got, err := parseShow(text, []string{"web.service", "nope.service"})
 	want := map[string]UnitStatus{
-		"web.service": {Load: "loaded", Active: "deactivating", Sub: "stop-sigterm", Result: "success", Invocation: "5a1f", Queued: true,
+		"web.service": {Load: "loaded", Active: "deactivating", Sub: "stop-sigterm", Result: "success", Invocation: "5a1f", Restarts: 3, Queued: true,
 			File: "/etc/containers/systemd/quadkeeper/web/web.container"},
 		"nope.service": {Load: "not-found", Active: "inactive", Sub: "dead"},
 	}
@@ -69,5 +70,35 @@ func TestMatchDigest(t *testing.T) {
 				t.Errorf("got %q, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestParseHealth(t *testing.T) {
+	text := `[
+  {"Labels": {"PODMAN_SYSTEMD_UNIT": "a.service"}, "State": "running", "Status": "Up 4 seconds"},
+  {"Labels": {"PODMAN_SYSTEMD_UNIT": "b.service"}, "State": "running", "Status": "Up 4 seconds (healthy)"},
+  {"Labels": {"PODMAN_SYSTEMD_UNIT": "c.service"}, "State": "running", "Status": "Up 2 minutes (unhealthy)"},
+  {"Labels": {"PODMAN_SYSTEMD_UNIT": "d.service"}, "State": "running", "Status": "Up Less than a second (starting)"}
+]`
+	got, err := parseHealth(text)
+	want := map[string]Health{"b.service": Healthy, "c.service": Unhealthy, "d.service": Starting}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+func TestParseImage(t *testing.T) {
+	const names = `"Digest": "sha256:a", "RepoDigests": ["b.example/app@sha256:a"]`
+	for text, want := range map[string]Image{
+		`[{` + names + `}]`: {Digest: "b.example/app@sha256:a"},
+		`[{` + names + `, "Healthcheck": {"Test": ["CMD-SHELL", "true"], "Interval": 30000000000}}]`: {Digest: "b.example/app@sha256:a", Healthcheck: true},
+		`[{` + names + `, "Healthcheck": {"Test": ["NONE"]}}]`:                                       {Digest: "b.example/app@sha256:a"},
+	} {
+		if got, err := parseImage(text, "b.example/app:1"); err != nil || got != want {
+			t.Errorf("%s: got %+v, %v", text, got, err)
+		}
+	}
+	if got, err := parseImage(`[{"Digest": "sha256:other"}]`, "b.example/app@sha256:a"); err != nil || got.Digest != "b.example/app@sha256:a" {
+		t.Errorf("a digest was replaced: %+v, %v", got, err)
 	}
 }

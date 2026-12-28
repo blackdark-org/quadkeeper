@@ -6,20 +6,24 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func image(registry string) string {
 	return "[Image]\nImage=" + registry + "/app:1\nTLSVerify=false\n"
 }
 
-const container = "[Container]\nImage=e2e.image\nExec=sleep infinity\nStopTimeout=1\n"
+// container stops at once when it is told to; a plain sleep would ignore the signal.
+const container = "[Container]\nImage=e2e.image\nExec=sh -c 'trap \"exit 0\" TERM; sleep infinity & wait'\n"
 
 func TestInstallUpdateRemove(t *testing.T) {
 	i := newInstance(t)
 	registry, stopRegistry := startRegistry(t)
 	files := map[string]string{
+		"app/component.toml":             quick,
 		"app/e2e.image":                  image(registry),
 		"app/e2e-web.container":          container + "ContainerName=e2e-custom\nUser=1234\nVolume=./conf:/conf:ro\nVolume=e2e-data.volume:/data\nNetwork=e2e-net.network\n",
 		"app/e2e-web.container.d/x.conf": "[Container]\nEnvironment=FROM_DROP_IN=yes\n",
@@ -58,7 +62,7 @@ func TestInstallUpdateRemove(t *testing.T) {
 		t.Error("the container did not restart with its pod")
 	}
 
-	i.commit(map[string]string{"other/e2e-other.service": "[Service]\nExecStart=/usr/bin/sleep infinity\n"})
+	i.commit(map[string]string{"other/e2e-other.service": sleeper, "other/component.toml": quick})
 	i.mustRun()
 	i.expect("removed service", i.property("e2e-web.service", "LoadState"), "not-found")
 	i.expect("removed timer", i.property("e2e-job.timer", "LoadState")+i.property("e2e-job.timer", "ActiveState"), "not-foundinactive")
@@ -81,7 +85,6 @@ func TestRejectedComponents(t *testing.T) {
 	t.Cleanup(func() { _ = os.Remove(foreign) })
 	i.command("systemctl", i.user("daemon-reload")...)
 
-	service := "[Service]\nExecStart=/usr/bin/sleep infinity\n"
 	broken := map[string]string{
 		"key/e2e-key.container":         "[Container]\nImagee=x\n",
 		"network/e2e-network.container": "[Container]\nImage=localhost/x:1\nNetwork=nope.network\n",
@@ -89,16 +92,16 @@ func TestRejectedComponents(t *testing.T) {
 		"timer/e2e-timer.timer":         "[Timer]\nOnCalendar=bogus\n",
 		"image/e2e-image.container":     "[Container]\nImage=localhost:1/x:1\n",
 		"foreign/e2e-foreign.container": "[Container]\nImage=localhost/x:1\n",
-		"foreign/e2e-foreign2.service":  service,
+		"foreign/e2e-foreign2.service":  sleeper,
 	}
 	files := maps.Clone(broken)
-	files["good/e2e-good.service"] = service
+	files["good/e2e-good.service"], files["good/component.toml"] = sleeper, quick
 	i.commit(files)
 	if _, ok := i.run(); ok {
 		t.Error("the run did not report a problem")
 	}
 
-	i.expect("good", i.reason("good"), "ready: ")
+	i.expect("good", i.status("good"), "unconfirmed: ")
 	i.expect("good", i.property("e2e-good.service", "ActiveState"), "active")
 	for name, reason := range map[string]string{
 		"key":     "pending: e2e-key.container: unsupported key 'Imagee'",
@@ -108,20 +111,132 @@ func TestRejectedComponents(t *testing.T) {
 		"image":   "pending: image localhost:1/x:1: ",
 		"foreign": "pending: e2e-foreign.service already exists: " + foreign,
 	} {
-		i.expectContains(name, i.reason(name), reason)
+		i.expectContains(name, i.status(name), reason)
 	}
+}
+
+// quick makes a component pass its checks fast.
+const quick = "[health]\nsettle = \"500ms\"\ntimeout = \"20s\"\nconfirm_after = \"100ms\"\n"
+
+const sleeper = "[Service]\nTimeoutStopSec=1\nExecStart=/usr/bin/sleep infinity\n"
+
+func TestFailedUpdateIsRolledBack(t *testing.T) {
+	i := newInstance(t)
+	registry, _ := startRegistry(t)
+	good := map[string]string{"app/component.toml": quick, "app/e2e.image": image(registry), "app/e2e-app.container": container, "app/conf": "good"}
+	i.commit(good)
+	i.waitFor("app", "ready")
+
+	for name, test := range map[string]struct{ unit, reason string }{
+		"crash":          {"[Container]\nImage=e2e.image\nExec=false\n", "failed (exit-code)"},
+		"long delay":     {"[Container]\nImage=e2e.image\nExec=false\n[Service]\nRestart=always\nRestartSec=10\n", "restarted by systemd"},
+		"start limit":    {"[Container]\nImage=e2e.image\nExec=false\nHealthCmd=true\n[Service]\nRestart=always\nRestartSec=100ms\n", "failed ("},
+		"unhealthy":      {container + "HealthCmd=false\nHealthInterval=300ms\nHealthRetries=2\n", "is unhealthy"},
+		"Notify=healthy": {container + "HealthCmd=false\nHealthInterval=300ms\nHealthRetries=2\nNotify=healthy\n", "is unhealthy"},
+	} {
+		bad := maps.Clone(good)
+		bad["app/e2e-app.container"], bad["app/conf"] = test.unit, "bad"
+		i.commit(bad)
+		begin := time.Now()
+		i.run()
+		if took := time.Since(begin); took > 15*time.Second {
+			t.Errorf("%s: took %s", name, took)
+		}
+		i.expectContains(name, i.status("app"), "rolled back: e2e-app.service ")
+		i.expectContains(name, i.status("app"), test.reason)
+		i.expect(name, i.property("e2e-app.service", "ActiveState"), "active")
+		i.commit(good)
+		invocation := i.property("e2e-app.service", "InvocationID")
+		i.mustRun()
+		i.expect(name+" after the revert", i.status("app")+i.property("e2e-app.service", "InvocationID"), "ready: "+invocation)
+	}
+}
+
+func TestCrashBeforeConfirmationIsRolledBack(t *testing.T) {
+	i := newInstance(t)
+	i.commit(map[string]string{"app/component.toml": quick, "app/e2e-app.service": sleeper})
+	i.waitFor("app", "ready")
+	i.commit(map[string]string{"app/component.toml": quick, "app/e2e-app.service": "[Service]\nExecStart=/usr/bin/sleep 1.5\nRestart=always\nRestartSec=100ms\n"})
+	i.mustRun()
+	i.expect("after the first check", i.status("app"), "unconfirmed: ")
+	time.Sleep(1500 * time.Millisecond)
+	i.run()
+	i.expectContains("after the crash", i.status("app"), "rolled back: e2e-app.service crashed")
+	i.expectContains("the old version", i.property("e2e-app.service", "ExecStart"), "sleep infinity")
+}
+
+func TestKilledRunIsFinishedByTheNext(t *testing.T) {
+	i := newInstance(t)
+	for n, delay := range []time.Duration{20, 60, 120, 250, 500} {
+		text := fmt.Sprintf("[Service]\nTimeoutStopSec=1\nExecStart=/usr/bin/sleep %d\n", 1000+n)
+		i.commit(map[string]string{"app/component.toml": quick, "app/e2e-app.service": text})
+		run := exec.Command("quadkeeper", "run", "--repo", i.repo)
+		if err := run.Start(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(delay * time.Millisecond)
+		_ = run.Process.Kill()
+		_ = run.Wait()
+		i.waitFor("app", "ready")
+		i.expectContains(fmt.Sprintf("killed after %d ms", delay), i.property("e2e-app.service", "ExecStart"), fmt.Sprintf("sleep %d", 1000+n))
+	}
+}
+
+func TestManualChangesAreUndone(t *testing.T) {
+	i := newInstance(t)
+	registry, _ := startRegistry(t)
+	i.commit(map[string]string{"app/component.toml": quick, "app/e2e.image": image(registry), "app/e2e-app.container": container + "Volume=./conf:/conf\n", "app/conf": "good"})
+	i.waitFor("app", "ready")
+	conf := i.property("e2e-app.service", "SourcePath")
+	conf = filepath.Join(filepath.Dir(conf), "conf")
+	if err := os.WriteFile(conf, []byte("edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	i.command("systemctl", i.user("stop", "e2e-app.service")...)
+	i.mustRun()
+	i.expect("config", i.command("podman", "exec", "systemd-e2e-app", "cat", "/conf"), "good")
+	i.expect("state", i.status("app"), "ready: ")
 }
 
 func TestServiceThatFailsIsHeld(t *testing.T) {
 	i := newInstance(t)
-	files := map[string]string{"app/e2e-app.service": "[Service]\nExecStart=/usr/bin/sleep infinity\n"}
+	files := map[string]string{"app/component.toml": quick, "app/e2e-app.service": sleeper}
 	i.commit(files)
 	i.mustRun()
 	files["app/e2e-app.service"] = "[Unit]\nRequires=e2e-dep.service\nAfter=e2e-dep.service\n[Service]\nExecStart=/usr/bin/sleep infinity\n"
 	files["app/e2e-dep.service"] = "[Service]\nType=notify\nExecStart=/usr/bin/false\n"
 	i.commit(files)
 	i.run()
-	i.expectContains("app", i.reason("app"), "held: ")
+	i.expectContains("app", i.status("app"), "held: ")
+}
+
+func rebootRepository() string { return filepath.Join(os.Getenv("HOME"), "reboot-test") }
+
+// TestBeforeReboot has to stay the last test that runs before the reboot. TestAfterReboot continues once the host is up again.
+func TestBeforeReboot(t *testing.T) {
+	i := openInstance(t, rebootRepository(), false)
+	i.commit(map[string]string{
+		"app/component.toml": "[health]\nsettle = \"500ms\"\ntimeout = \"30s\"\nconfirm_after = \"3s\"\n",
+		// Fails until it has been tried three times since the boot, like a service that waits for its database.
+		"app/e2e-app.service": "[Service]\nType=exec\nExecStart=/bin/sh -c 'echo >> %t/e2e-tries; [ $(wc -l < %t/e2e-tries) -gt 3 ] && exec sleep infinity'\nRestart=always\nRestartSec=1\nTimeoutStopSec=1\n[Install]\nWantedBy=default.target\n",
+	})
+	tries := "/run/e2e-tries"
+	if !isRoot {
+		tries = os.Getenv("XDG_RUNTIME_DIR") + "/e2e-tries"
+	}
+	if err := os.WriteFile(tries, []byte("\n\n\n\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	i.mustRun()
+	i.expect("before the reboot", i.status("app"), "unconfirmed: ")
+}
+
+func TestAfterReboot(t *testing.T) {
+	i := openInstance(t, rebootRepository(), true)
+	i.mustRun()
+	i.expect("after the reboot", i.status("app"), "unconfirmed: ")
+	i.expect("restarts during the boot", i.property("e2e-app.service", "NRestarts"), "3")
+	i.waitFor("app", "ready")
 }
 
 func BenchmarkRunWithoutChanges(b *testing.B) {

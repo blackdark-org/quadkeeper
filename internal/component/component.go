@@ -28,7 +28,8 @@ type File struct {
 type Component struct {
 	Name string
 	// Files are sorted by path.
-	Files []File
+	Files    []File
+	Settings Settings
 	// Problem says why the files cannot be used, as far as the repository alone shows it.
 	Problem string
 }
@@ -52,10 +53,17 @@ var (
 
 // New builds a component from its files in Git. problem is set when Git holds something that is not a regular file.
 func New(name string, files []File, problem string) Component {
-	c := Component{Name: name, Problem: problem}
+	c := Component{Name: name, Settings: DefaultSettings, Problem: problem}
 	for _, f := range files {
 		if f.Path != settingsFile {
 			c.Files = append(c.Files, f)
+			continue
+		}
+		settings, err := parseSettings(f.Data)
+		if err == nil {
+			c.Settings = settings
+		} else if c.Problem == "" {
+			c.Problem = settingsFile + ": " + err.Error()
 		}
 	}
 	slices.SortFunc(c.Files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })

@@ -2,6 +2,7 @@ package reconcile_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,7 +53,7 @@ func newWorld(t *testing.T) *world {
 	}
 	return &world{t, h, &reconcile.Runner{
 		Systemd: h, Podman: h, Quadlet: h, Paths: h.Paths, User: "tester",
-		StartTimeout: time.Minute, Now: h.Now, Sleep: h.Sleep, Log: t.Logf,
+		Now: h.Now, Sleep: h.Sleep, Log: t.Logf,
 	}}
 }
 
@@ -61,6 +62,13 @@ func (w *world) apply(r repo) {
 	if err := w.try(r, reconcile.Options{}); err != nil {
 		w.Fatal(err)
 	}
+}
+
+// confirm lets enough time pass and runs again.
+func (w *world) confirm(r repo) {
+	w.Helper()
+	w.host.Sleep(10 * time.Minute)
+	w.apply(r)
 }
 
 func (w *world) try(r repo, options reconcile.Options) error {
@@ -74,6 +82,58 @@ func (w *world) try(r repo, options reconcile.Options) error {
 		snapshot.Components = append(snapshot.Components, component.New(name, f, ""))
 	}
 	return w.runner.Run(context.Background(), snapshot, options)
+}
+
+type options = reconcile.Options
+
+type killed struct{}
+
+// killAt ends the run before its nth change, as SIGKILL would. A negative n turns that off.
+func (w *world) killAt(n int) {
+	count := 0
+	step := func(string) {
+		if count == n {
+			panic(killed{})
+		}
+		count++
+	}
+	w.runner.Step, w.host.BeforeChange = step, step
+}
+
+// tryKilled tells whether the run finished before it was killed.
+func (w *world) tryKilled(r repo) (finished bool) {
+	w.Helper()
+	defer func() {
+		if p := recover(); p != nil {
+			if _, ok := p.(killed); !ok {
+				panic(p)
+			}
+		}
+	}()
+	w.apply(r)
+	return true
+}
+
+func (w *world) must(err error) {
+	w.Helper()
+	if err != nil {
+		w.Fatal(err)
+	}
+}
+
+func (w *world) expectFile(path, want string) {
+	w.Helper()
+	data, err := os.ReadFile(path)
+	if want == "" && errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err != nil || string(data) != want {
+		w.Errorf("%s holds %q (%v), want %q", path, data, err, want)
+	}
+}
+
+func (w *world) breakSavedVersions(name string) {
+	w.must(os.RemoveAll(filepath.Join(w.host.Paths.State, "versions", name)))
 }
 
 func (w *world) status(name string) reconcile.ComponentStatus {

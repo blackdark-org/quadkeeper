@@ -75,13 +75,13 @@ A timer, a webhook or a person starts a run. A lock keeps a second run of the sa
 
 The state file is saved whenever a component is finished in one of these steps, so a later kill does not repeat work that is done.
 
-Suspended components are left out of steps 2 and 4 to 7, and stay suspended when their files in Git are invalid. One failing component does not stop the others. Components are updated one after another, so a component that hits its health timeout delays those behind it.
+Suspended components are left out of steps 2 and 4 to 7, and stay suspended when their files in Git are invalid. One failing component does not stop the others. That includes unexpected errors, such as a file that cannot be written: the component is left as it is, the run goes on with the others and ends with an error. Components are updated one after another, so a component that hits its health timeout delays those behind it.
 
 ### What restarts
 
 A service restarts when its own unit or one of its secrets changes, or when a file from its component that it references changes. `restart_on` in `component.toml` covers references that cannot be detected.
 
-Services are started without waiting for systemd (`--no-block`), and quadkeeper polls their state. A blocking start of a `Notify=healthy` container returns only after systemd's own timeout. The check begins once the unit has a new `InvocationID`; until then, systemd and Podman still describe the old container. The wait counts towards `timeout` and ends early when the unit fails. Failed units are reset before a start, so that systemd's start limit does not block a rollback.
+Services are started without waiting for systemd (`--no-block`), and quadkeeper polls their state. A blocking start of a `Notify=healthy` container returns only after systemd's own timeout. The check begins once the unit has a new `InvocationID`; until then, systemd and Podman still describe the old container. `timeout` starts when the old processes are gone, so a broken version that stops slowly does not use up the time of the rollback. systemd kills them after the unit's `TimeoutStopSec`; quadkeeper gives up after 10 minutes. The wait ends early when a unit fails. Units are reset before a start, because systemd refuses the sixth start of a unit within 10 seconds, and a crash loop followed by a rollback gets there quickly.
 
 ### Dependencies
 
@@ -131,7 +131,7 @@ Containers are found by the label `PODMAN_SYSTEMD_UNIT`, so a custom `ContainerN
 - After a reboot, the first check starts again with the full `timeout`, and so does `confirm_after`. Restarts during a boot, for example while a database is still starting, do not count.
 - After confirmation, a failure is reported but no longer triggers a rollback, because the update is unlikely to be the cause.
 
-A reboot is detected by a marker file with a random value in the instance's runtime directory, which is empty after every boot. The state file stores the value of the last boot that was dealt with. It takes over the new value only after all restarted first checks are finished, so a run that is killed in between does not hide the reboot. The kernel's boot ID does not work here: in a container it stays the same after a restart.
+A reboot is detected by a marker file with a random value in the instance's runtime directory, which is empty after every boot. Each installed version is saved with the value from its first check. A different value means that the check has to be repeated, however often a run is killed in between. The kernel's boot ID does not work here: in a container it stays the same after a restart.
 
 **Health comes from Podman, not from systemd.** With `Notify=healthy`, systemd waits for the full start timeout even when Podman already reports the container as unhealthy. In a test with Podman 5.8.11 and systemd 259, Podman reported unhealthy within 5 seconds, while systemd waited for the 12-second timeout and then another 45 seconds for a process that ignored the stop signal. With a start timeout of 15 minutes, a bad update would stay down that long. quadkeeper reads the health status itself and stops waiting as soon as it is unhealthy.
 
@@ -261,6 +261,7 @@ Edited or deleted files are restored, and services that are not running are star
 - Suspended components are left alone, and so are components whose installed version did not pass its check. That covers every held component.
 - A service of an unconfirmed version that was stopped by hand before the run has already led to a rejection in step 5. One that stopped during the run, because an update of another component took it down, is started and checked again.
 - One-shot jobs are never started. Only their timers are.
+- The files are compared with the saved copy on every run. A run that is killed after restoring a file still restarts the services that use it in the next run.
 - For a confirmed version, starting a stopped service does not change the state of its component. `status` shows whether it runs.
 - Plain units with an `[Install]` section are enabled without being started by that, and disabled again when they are removed.
 - `suspend <component>` stops all changes to a component until `resume`. `status` keeps showing it.

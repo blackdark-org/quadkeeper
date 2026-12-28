@@ -64,7 +64,7 @@ func (r *Runner) Status(ctx context.Context) (Status, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(st.Components)) {
 		facts := st.Components[name]
-		c := ComponentStatus{Name: name, State: facts.Status(), Reason: facts.Reason, Services: []ServiceStatus{}}
+		c := ComponentStatus{Name: name, State: facts.Status(), Reason: facts.Explain(), Services: []ServiceStatus{}}
 		if facts.Installed != nil {
 			c.Version, c.Commit = facts.Installed.Version, facts.Installed.Commit
 			for _, u := range facts.Installed.Units {

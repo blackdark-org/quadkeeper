@@ -51,6 +51,7 @@ func (p *run) retire(ctx context.Context, name string, old *state.Installation, 
 	if err := p.resetFailed(ctx, gone); err != nil {
 		return err
 	}
+	p.step("delete files")
 	for _, file := range old.Files {
 		if !slices.Contains(next.Files, file) {
 			if err := p.deleteFile(name, file); err != nil {
@@ -61,14 +62,14 @@ func (p *run) retire(ctx context.Context, name string, old *state.Installation, 
 	return nil
 }
 
-// resetFailed clears the failed state, which outlives the unit file and keeps systemd from starting a unit
-// that failed too often. Stopping can cause it as well.
+// resetFailed clears the failed state, which outlives the unit file, and the count of recent starts, which makes
+// systemd refuse a unit that was started too often. It has no effect on units that run.
 func (p *run) resetFailed(ctx context.Context, units []string) error {
 	statuses, err := p.Systemd.Show(ctx, units...)
 	if err != nil {
 		return err
 	}
-	return p.Systemd.ResetFailed(ctx, filter(units, func(u string) bool { return statuses[u].Active == "failed" })...)
+	return p.Systemd.ResetFailed(ctx, filter(units, func(u string) bool { return statuses[u].Active != "inactive" })...)
 }
 
 // loaded tells which units systemd knows. An interrupted run can leave units that are recorded but not on the host.

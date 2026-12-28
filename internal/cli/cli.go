@@ -21,8 +21,12 @@ const usage = `quadkeeper keeps the Podman services of this user in line with a 
 Usage:
   quadkeeper run --repo <path> [--allow-empty]
   quadkeeper status [--json]
+  quadkeeper retry <component>     try a failed version again
+  quadkeeper suspend <component>   leave a component alone
+  quadkeeper resume <component>    undo suspend
 
-Both exit with 1 when a component needs attention.
+retry, suspend and resume take effect with the next run.
+run and status exit with 1 when a component needs attention.
 `
 
 const (
@@ -42,6 +46,12 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runCommand(ctx, args[1:], stdout, stderr)
 	case "status":
 		return statusCommand(ctx, args[1:], stdout, stderr)
+	case "retry":
+		return changeCommand(ctx, args, stderr, (*reconcile.Runner).Retry)
+	case "suspend":
+		return changeCommand(ctx, args, stderr, (*reconcile.Runner).Suspend)
+	case "resume":
+		return changeCommand(ctx, args, stderr, (*reconcile.Runner).Resume)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
@@ -107,6 +117,27 @@ func statusCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	return exitCode(status)
 }
 
+func changeCommand(ctx context.Context, args []string, stderr io.Writer, change func(*reconcile.Runner, context.Context, string) error) int {
+	flags := newFlags(args[0], stderr)
+	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
+		return exitOK
+	} else if err != nil {
+		return exitUsage
+	}
+	if flags.NArg() != 1 {
+		fmt.Fprintf(stderr, "%s: expected the name of one component\n", args[0])
+		return exitUsage
+	}
+	runner, err := newRunner(io.Discard)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if err := change(runner, ctx, flags.Arg(0)); err != nil {
+		return fail(stderr, err)
+	}
+	return exitOK
+}
+
 func newFlags(name string, stderr io.Writer) *flag.FlagSet {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -132,15 +163,14 @@ func newRunner(log io.Writer) (*reconcile.Runner, error) {
 		return nil, err
 	}
 	return &reconcile.Runner{
-		Systemd:      host.Systemd{User: user},
-		Podman:       host.Podman{},
-		Quadlet:      host.Quadlet{User: user},
-		Paths:        paths,
-		User:         user.Name,
-		StartTimeout: 5 * time.Minute,
-		Now:          time.Now,
-		Sleep:        time.Sleep,
-		Log:          func(format string, args ...any) { fmt.Fprintf(log, format+"\n", args...) },
+		Systemd: host.Systemd{User: user},
+		Podman:  host.Podman{},
+		Quadlet: host.Quadlet{User: user},
+		Paths:   paths,
+		User:    user.Name,
+		Now:     time.Now,
+		Sleep:   time.Sleep,
+		Log:     func(format string, args ...any) { fmt.Fprintf(log, format+"\n", args...) },
 	}, nil
 }
 

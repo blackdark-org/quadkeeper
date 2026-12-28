@@ -3,6 +3,7 @@ package state
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
 )
@@ -30,7 +31,7 @@ func replaceFile(path string, data []byte, mode os.FileMode, sync bool) (err err
 		return err
 	}
 	if sync {
-		if err = tmp.Sync(); err != nil {
+		if err = fsync(tmp); err != nil {
 			return err
 		}
 	}
@@ -52,8 +53,11 @@ func syncDir(dir string) error {
 		return err
 	}
 	defer d.Close()
-	return d.Sync()
+	return fsync(d)
 }
+
+// fsync is File.Sync without the much slower variant that Go uses on macOS, where only tests run.
+func fsync(f *os.File) error { return syscall.Fsync(int(f.Fd())) }
 
 func Mode(f component.File) os.FileMode {
 	if f.Exec {

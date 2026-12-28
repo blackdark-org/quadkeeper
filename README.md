@@ -13,7 +13,7 @@ One binary per host, rootless or root. No Kubernetes, no central server.
 </div>
 
 > [!NOTE]
-> quadkeeper is a prototype. It installs components from a local Git repository, but cannot roll back yet. Do not use it for real services.
+> quadkeeper is a prototype. It installs, checks and rolls back components from a local Git repository. Templates, secrets, remote repositories and notifications are missing. Do not use it for real services.
 
 ## Why
 

@@ -25,10 +25,12 @@ type Host struct {
 	Registry map[string]string
 	// Local holds the images on the host.
 	Local map[string]string
-	// Broken names units that fail when they start.
-	Broken map[string]bool
-	// Hanging names units that never finish starting.
-	Hanging map[string]bool
+	// Healthchecks holds the digests of images that bring a healthcheck.
+	Healthchecks map[string]bool
+	// Behaviours says how processes behave whose unit contains the key, for example an image digest.
+	Behaviours map[string]Behaviour
+	// BeforeChange is called before every change to systemd or Podman.
+	BeforeChange func(name string)
 	// Pulls lists all downloads.
 	Pulls []string
 
@@ -37,13 +39,40 @@ type Host struct {
 	enabled map[string]bool
 }
 
+// Behaviour of a process. The zero value starts at once and runs forever.
+type Behaviour struct {
+	// Hangs keeps the unit from finishing its start.
+	Hangs bool
+	// CrashesAfter ends the process with an error that long after its start.
+	CrashesAfter time.Duration
+	Crashes      bool
+	// Restarts makes systemd start the process again RestartDelay after a crash, at most RestartLimit times if that is set.
+	Restarts     bool
+	RestartDelay time.Duration
+	RestartLimit int
+	// StopTakes is how long the process ignores the signal to stop.
+	StopTakes time.Duration
+	// CrashesDuringBoot is how often the process crashes at first after a reboot.
+	CrashesDuringBoot int
+	// Health is the result of the healthcheck, available HealthAfter the start.
+	Health      host.Health
+	HealthAfter time.Duration
+	// NotifyHealthy keeps the unit activating until the container is healthy.
+	NotifyHealthy bool
+}
+
 type unit struct {
 	host.UnitStatus
 	text    string
 	running string
 	starts  int
-	// next is what the queued job does once systemd gets to it.
-	next func()
+	// since is when the current process started or, between restarts, when it crashed.
+	since       time.Time
+	bootCrashes int
+	// stopped is when a queued restart is done with the old process.
+	stopped time.Time
+	// recent are the starts that count towards systemd's start limit.
+	recent []time.Time
 }
 
 func New(t testing.TB) *Host {
@@ -56,7 +85,7 @@ func New(t testing.TB) *Host {
 			Runtime: filepath.Join(root, "run"),
 		},
 		Registry: map[string]string{}, Local: map[string]string{},
-		Broken: map[string]bool{}, Hanging: map[string]bool{},
+		Healthchecks: map[string]bool{}, Behaviours: map[string]Behaviour{},
 		units: map[string]*unit{}, enabled: map[string]bool{},
 		clock: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
@@ -83,6 +112,7 @@ func (h *Host) unit(name string) *unit {
 }
 
 func (h *Host) Reload(ctx context.Context) error {
+	h.change("reload")
 	out, err := os.MkdirTemp("", "hosttest")
 	if err != nil {
 		return err
@@ -126,34 +156,138 @@ func (h *Host) queue(names []string, restart bool) error {
 		}
 	}
 	for _, name := range names {
-		u := h.unit(name)
-		if u.Active == "active" && !restart {
-			continue
-		}
-		u.Queued = true
-		u.next = func() {
-			u.starts++
-			u.running = u.text
-			u.Invocation = fmt.Sprintf("%s-%d", name, u.starts)
-			switch {
-			case h.Broken[name]:
-				u.Active, u.Sub, u.Result = "failed", "failed", "exit-code"
-			case h.Hanging[name]:
-				u.Active, u.Sub = "activating", "start"
-			default:
-				u.Active, u.Sub, u.Result = "active", "running", "success"
+		h.change("start " + name)
+		if u := h.unit(name); u.Active != "active" || restart {
+			u.Queued = true
+			u.stopped = h.clock
+			if u.Active != "inactive" && u.Active != "failed" {
+				u.stopped = h.clock.Add(h.behaviour(u).StopTakes)
 			}
 		}
 	}
 	return nil
 }
 
+func (h *Host) change(name string) {
+	if h.BeforeChange != nil {
+		h.BeforeChange(name)
+	}
+}
+
+// systemd refuses more than this many starts within this time, unless the unit is reset.
+const (
+	startLimitBurst    = 5
+	startLimitInterval = 10 * time.Second
+)
+
+func (h *Host) launch(name string, u *unit, at time.Time) {
+	u.recent = slices.DeleteFunc(u.recent, func(t time.Time) bool { return at.Sub(t) >= startLimitInterval })
+	if len(u.recent) >= startLimitBurst {
+		u.Active, u.Sub, u.Result = "failed", "failed", "start-limit-hit"
+		return
+	}
+	u.recent = append(u.recent, at)
+	u.starts++
+	u.running = u.text
+	u.Invocation = fmt.Sprintf("%s-%d", name, u.starts)
+	u.since = at
+	u.Active, u.Sub, u.Result = "active", "running", "success"
+	if b := h.behaviour(u); b.Hangs || b.NotifyHealthy {
+		u.Active, u.Sub = "activating", "start"
+	}
+}
+
+func (h *Host) behaviour(u *unit) Behaviour {
+	var found []Behaviour
+	for key, b := range h.Behaviours {
+		if strings.Contains(u.running, key) {
+			found = append(found, b)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return Behaviour{}
+	case 1:
+		return found[0]
+	default:
+		panic("hosttest: several behaviours match\n" + u.running)
+	}
+}
+
+// advance brings a unit to the current time.
+func (h *Host) advance(name string, u *unit) {
+	if u.Queued {
+		if h.clock.Before(u.stopped) {
+			u.Active, u.Sub = "deactivating", "stop-sigterm"
+			return
+		}
+		u.Queued, u.Restarts = false, 0
+		h.launch(name, u, h.clock)
+	}
+	b := h.behaviour(u)
+	for {
+		isRunning := u.Active == "active" || u.Sub == "start"
+		crashes, after := b.Crashes, b.CrashesAfter
+		if u.bootCrashes > 0 {
+			crashes, after = true, 0
+		}
+		switch {
+		case isRunning && crashes && !h.clock.Before(u.since.Add(after)):
+			u.since = u.since.Add(after)
+			u.Active, u.Sub, u.Result = "activating", "auto-restart", "exit-code"
+			if !b.Restarts || b.RestartLimit > 0 && u.Restarts >= b.RestartLimit {
+				u.Active, u.Sub = "failed", "failed"
+			}
+		case u.Sub == "auto-restart" && !h.clock.Before(u.since.Add(max(b.RestartDelay, time.Millisecond))):
+			at := u.since.Add(max(b.RestartDelay, time.Millisecond))
+			h.launch(name, u, at)
+			if u.Active == "failed" {
+				return
+			}
+			u.Restarts++
+			u.bootCrashes = max(0, u.bootCrashes-1)
+		default:
+			if b.NotifyHealthy && u.Sub == "start" && h.health(u) == host.Healthy {
+				u.Active, u.Sub = "active", "running"
+			}
+			return
+		}
+	}
+}
+
+func (h *Host) health(u *unit) host.Health {
+	b := h.behaviour(u)
+	isRunning := u.Active == "active" || u.Sub == "start"
+	switch {
+	case !isRunning || b.Health == "":
+		return ""
+	case h.clock.Before(u.since.Add(b.HealthAfter)):
+		return host.Starting
+	default:
+		return b.Health
+	}
+}
+
+// Reboot starts everything anew, as a restart of the machine does.
+func (h *Host) Reboot() {
+	_ = os.RemoveAll(h.Paths.Runtime)
+	for name, u := range h.units {
+		wasRunning := u.Active == "active" || u.Active == "activating"
+		u.Active, u.Sub, u.Queued, u.Restarts, u.Invocation, u.recent = "inactive", "dead", false, 0, "", nil
+		if wasRunning && u.Load == "loaded" {
+			h.launch(name, u, h.clock)
+			u.bootCrashes = h.behaviour(u).CrashesDuringBoot
+		}
+	}
+}
+
 // Stop leaves containers in the state failed, as systemd does for a process that ends with an error on SIGTERM.
 func (h *Host) Stop(_ context.Context, names ...string) error {
 	for _, name := range names {
 		u := h.unit(name)
+		h.change("stop " + name)
 		wasRunning := u.Active == "active"
-		u.Active, u.Sub, u.Queued, u.next = "inactive", "dead", false, nil
+		u.Active, u.Sub, u.Queued = "inactive", "dead", false
 		if wasRunning && strings.Contains(u.running, "[Container]") {
 			u.Active, u.Sub, u.Result = "failed", "failed", "exit-code"
 		}
@@ -163,6 +297,7 @@ func (h *Host) Stop(_ context.Context, names ...string) error {
 
 func (h *Host) Enable(_ context.Context, names ...string) error {
 	for _, name := range names {
+		h.change("enable " + name)
 		h.enabled[name] = true
 	}
 	return nil
@@ -170,6 +305,7 @@ func (h *Host) Enable(_ context.Context, names ...string) error {
 
 func (h *Host) Disable(_ context.Context, names ...string) error {
 	for _, name := range names {
+		h.change("disable " + name)
 		delete(h.enabled, name)
 	}
 	return nil
@@ -182,6 +318,7 @@ func (h *Host) ResetFailed(_ context.Context, names ...string) error {
 		if u.Active == "inactive" {
 			return fmt.Errorf("unit %s not loaded", name)
 		}
+		u.recent = nil
 		if u.Active == "failed" {
 			u.Active, u.Sub = "inactive", "dead"
 		}
@@ -193,16 +330,28 @@ func (h *Host) ResetFailed(_ context.Context, names ...string) error {
 func (h *Host) Show(_ context.Context, names ...string) (map[string]host.UnitStatus, error) {
 	statuses := map[string]host.UnitStatus{}
 	for _, name := range names {
-		statuses[name] = h.unit(name).UnitStatus
+		u := h.unit(name)
+		if !u.Queued {
+			h.advance(name, u)
+		}
+		statuses[name] = u.UnitStatus
 	}
-	for _, u := range h.units {
-		if u.next != nil {
-			next := u.next
-			u.next, u.Queued = nil, false
-			next()
+	for name, u := range h.units {
+		if u.Queued {
+			h.advance(name, u)
 		}
 	}
 	return statuses, nil
+}
+
+func (h *Host) Health(context.Context) (map[string]host.Health, error) {
+	health := map[string]host.Health{}
+	for name, u := range h.units {
+		if result := h.health(u); result != "" {
+			health[name] = result
+		}
+	}
+	return health, nil
 }
 
 func (h *Host) Exists(_ context.Context, reference string) (bool, error) {
@@ -218,6 +367,7 @@ func (h *Host) Exists(_ context.Context, reference string) (bool, error) {
 }
 
 func (h *Host) Pull(_ context.Context, _ component.Image, reference string) error {
+	h.change("pull " + reference)
 	h.Pulls = append(h.Pulls, reference)
 	for name, digest := range h.Registry {
 		if name == reference || pin(name, digest) == reference {
@@ -228,18 +378,20 @@ func (h *Host) Pull(_ context.Context, _ component.Image, reference string) erro
 	return errors.New("manifest unknown")
 }
 
-func (h *Host) Digest(_ context.Context, reference string) (string, error) {
-	if h.Local[reference] == "" {
-		return "", errors.New("no such image")
+func (h *Host) Inspect(_ context.Context, reference string) (host.Image, error) {
+	for name, digest := range h.Local {
+		if name == reference || pin(name, digest) == reference {
+			return host.Image{Digest: pin(name, digest), Healthcheck: h.Healthchecks[digest]}, nil
+		}
 	}
-	return pin(reference, h.Local[reference]), nil
+	return host.Image{}, errors.New("no such image")
 }
 
 func pin(reference, digest string) string {
 	return reference[:strings.LastIndexByte(reference, ':')] + "@" + digest
 }
 
-var containerKeys = []string{"Image", "Exec", "Volume", "Network", "Pod", "EnvironmentFile", "Environment", "ContainerName", "ServiceName", "Pull"}
+var containerKeys = []string{"Image", "Exec", "Volume", "Network", "Pod", "EnvironmentFile", "Environment", "ContainerName", "ServiceName", "Pull", "HealthCmd"}
 
 var unitSuffix = map[string]string{".container": "", ".pod": "-pod", ".network": "-network", ".volume": "-volume", ".image": "-image"}
 

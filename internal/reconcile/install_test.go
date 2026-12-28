@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackdark-org/quadkeeper/internal/hosttest"
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
@@ -16,8 +17,8 @@ func TestInstallsAndLeavesUnchangedComponentsAlone(t *testing.T) {
 	w.apply(r)
 	w.apply(r)
 
-	w.expectState("web", state.Ready, "")
-	w.expectState("db", state.Ready, "")
+	w.expectState("web", state.Unconfirmed, "")
+	w.expectState("db", state.Unconfirmed, "")
 	w.expectStarts(map[string]int{"web.service": 1, "db.service": 1})
 	if data, err := os.ReadFile(w.quadletFile("web/conf/a")); err != nil || string(data) != "x" {
 		t.Errorf("config file: %q, %v", data, err)
@@ -64,7 +65,7 @@ func TestRestartsOnlyWhatAChangeAffects(t *testing.T) {
 				want[unit] = 2
 			}
 			w.expectStarts(want)
-			w.expectState("web", state.Ready, "")
+			w.expectState("web", state.Unconfirmed, "")
 		})
 	}
 }
@@ -80,7 +81,7 @@ func TestJobsAreInstalledButNotRun(t *testing.T) {
 		"jobs/other.service":     "[Service]\nExecStart=/bin/x\n",
 		"jobs/nightly.timer":     "[Timer]\nOnCalendar=daily\nUnit=other.service\n",
 	})
-	w.expectState("jobs", state.Ready, "")
+	w.expectState("jobs", state.Unconfirmed, "")
 	w.expectStarts(map[string]int{
 		"backup.timer": 1, "nightly.timer": 1,
 		"backup.service": 0, "migrate.service": 0, "once.service": 0, "other.service": 0,
@@ -94,7 +95,7 @@ func TestStartsNetworksAndVolumesButNotImages(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.apply(repo{"shared/n.network": "[Network]\n", "shared/v.volume": "[Volume]\n", "shared/app.image": "[Image]\nImage=reg.example/app:1\n"})
-	w.expectState("shared", state.Ready, "")
+	w.expectState("shared", state.Unconfirmed, "")
 	w.expectStarts(map[string]int{"n-network.service": 1, "v-volume.service": 1, "app-image.service": 0})
 }
 
@@ -134,19 +135,19 @@ func TestMissingImageChangesNothing(t *testing.T) {
 	w.apply(r)
 	w.apply(r.with(repo{"web/web.container": container("gone:1"), "db/db.container": container("db:1", "Exec=new")}))
 	w.expectState("web", state.Pending, "reg.example/gone:1: manifest unknown")
-	w.expectState("db", state.Ready, "")
+	w.expectState("db", state.Unconfirmed, "")
 	w.expectStarts(map[string]int{"web.service": 1, "db.service": 2})
 
 	w.host.Registry["reg.example/gone:1"] = "sha256:back"
 	w.apply(r.with(repo{"web/web.container": container("gone:1")}))
-	w.expectState("web", state.Ready, "")
+	w.expectState("web", state.Unconfirmed, "")
 }
 
 func TestServiceThatDoesNotStartIsHeldAndNotRetried(t *testing.T) {
 	t.Parallel()
 	for name, breakIt := range map[string]func(*world){
-		"failed (exit-code)":        func(w *world) { w.host.Broken["web.service"] = true },
-		"did not start within 1m0s": func(w *world) { w.host.Hanging["web.service"] = true },
+		"failed (exit-code)":        func(w *world) { w.host.Behaviours["app1"] = hosttest.Behaviour{Crashes: true} },
+		"was not ready within 5m0s": func(w *world) { w.host.Behaviours["app1"] = hosttest.Behaviour{Hangs: true} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -180,9 +181,9 @@ func TestBrokenUpdateIsNotMistakenForTheOldService(t *testing.T) {
 	w := newWorld(t)
 	r := repo{"web/web.container": container("app:1")}
 	w.apply(r)
-	w.host.Broken["web.service"] = true
+	w.host.Behaviours["app2"] = hosttest.Behaviour{Crashes: true}
 	w.apply(r.with(repo{"web/web.container": container("app:2")}))
-	w.expectState("web", state.Held, "web.service failed")
+	w.expectState("web", state.Held, "web.service failed") // nothing was confirmed yet
 }
 
 func TestNewTagIsDownloadedEvenIfAnOldCopyIsOnTheHost(t *testing.T) {
@@ -203,7 +204,7 @@ func TestPullNeverUsesOnlyLocalImages(t *testing.T) {
 	w.expectState("web", state.Pending, "Pull=never")
 	w.host.Local["reg.example/app:1"] = "sha256:local"
 	w.apply(r)
-	w.expectState("web", state.Ready, "")
+	w.expectState("web", state.Unconfirmed, "")
 	if len(w.host.Pulls) > 0 {
 		t.Errorf("downloaded %v", w.host.Pulls)
 	}

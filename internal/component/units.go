@@ -18,6 +18,13 @@ type Unit struct {
 	Run bool `json:"run"`
 	// Enable is true for plain units with an [Install] section. Quadlet's generator handles its own.
 	Enable bool `json:"enable,omitempty"`
+	// Healthcheck is true for containers that Podman checks, by the unit or by the image.
+	Healthcheck bool `json:"healthcheck,omitempty"`
+}
+
+// Settles tells whether the unit has to stay up for a while to count as working. The others are done once they are active.
+func (u Unit) Settles() bool {
+	return !u.Healthcheck && slices.Contains([]string{".container", ".pod", ".service"}, path.Ext(u.Source))
 }
 
 // Generated maps the path of each Quadlet file to the unit Podman generated from it.

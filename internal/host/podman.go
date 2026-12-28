@@ -36,20 +36,76 @@ func (Podman) Pull(ctx context.Context, image component.Image, reference string)
 	return err
 }
 
-// Digest returns the name of a local image with its digest in place of the tag.
-func (Podman) Digest(ctx context.Context, reference string) (string, error) {
+// Image is a local image.
+type Image struct {
+	// Digest is the name of the image with its digest in place of the tag.
+	Digest      string
+	Healthcheck bool
+}
+
+func (Podman) Inspect(ctx context.Context, reference string) (Image, error) {
 	out, err := run(ctx, nil, "podman", "image", "inspect", reference)
 	if err != nil {
-		return "", err
+		return Image{}, err
 	}
+	return parseImage(out.stdout, reference)
+}
+
+func parseImage(text, reference string) (Image, error) {
 	var images []struct {
 		Digest      string
 		RepoDigests []string
+		Healthcheck *struct{ Test []string }
 	}
-	if err := json.Unmarshal([]byte(out.stdout), &images); err != nil || len(images) != 1 {
-		return "", fmt.Errorf("podman image inspect %s: unexpected output", reference)
+	if err := json.Unmarshal([]byte(text), &images); err != nil || len(images) != 1 {
+		return Image{}, fmt.Errorf("podman image inspect %s: unexpected output", reference)
 	}
-	return matchDigest(reference, images[0].Digest, images[0].RepoDigests)
+	image := Image{Digest: reference}
+	if check := images[0].Healthcheck; check != nil {
+		image.Healthcheck = len(check.Test) > 0 && check.Test[0] != "NONE"
+	}
+	if component.HasDigest(reference) {
+		return image, nil
+	}
+	digest, err := matchDigest(reference, images[0].Digest, images[0].RepoDigests)
+	image.Digest = digest
+	return image, err
+}
+
+type Health string
+
+const (
+	Healthy   Health = "healthy"
+	Unhealthy Health = "unhealthy"
+	Starting  Health = "starting"
+)
+
+// Health returns the result of the healthchecks of running containers, by the unit that started them.
+func (Podman) Health(ctx context.Context) (map[string]Health, error) {
+	out, err := run(ctx, nil, "podman", "ps", "--filter=label=PODMAN_SYSTEMD_UNIT", "--format=json")
+	if err != nil {
+		return nil, err
+	}
+	return parseHealth(out.stdout)
+}
+
+func parseHealth(text string) (map[string]Health, error) {
+	var containers []struct {
+		Labels map[string]string
+		Status string
+	}
+	if err := json.Unmarshal([]byte(text), &containers); err != nil {
+		return nil, fmt.Errorf("podman ps: %w", err)
+	}
+	health := map[string]Health{}
+	for _, c := range containers {
+		for _, h := range []Health{Healthy, Unhealthy, Starting} {
+			if strings.HasSuffix(c.Status, "("+string(h)+")") {
+				health[c.Labels["PODMAN_SYSTEMD_UNIT"]] = h
+			}
+		}
+	}
+	return health, nil
 }
 
 func matchDigest(reference, digest string, repoDigests []string) (string, error) {

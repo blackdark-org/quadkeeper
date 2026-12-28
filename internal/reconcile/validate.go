@@ -3,6 +3,7 @@ package reconcile
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,10 +21,11 @@ func (p *run) validate(ctx context.Context, pending []component.Component) (map[
 	for name, facts := range p.state.Components {
 		c, err := p.store.LoadVersion(name, facts.Installed)
 		if err != nil {
-			return nil, err
+			p.errs[name] = fmt.Errorf("component %s: %w", name, err)
 		}
 		installed[name] = c
 	}
+	pending = slices.DeleteFunc(slices.Clone(pending), func(c component.Component) bool { return p.errs[c.Name] != nil })
 	for _, c := range pending {
 		reason, err := p.checkFiles(c, installed[c.Name])
 		if err != nil {

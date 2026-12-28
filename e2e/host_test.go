@@ -6,6 +6,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -36,8 +37,15 @@ type instance struct {
 }
 
 func newInstance(t testing.TB) *instance {
-	dir := t.TempDir()
+	return openInstance(t, t.TempDir(), true)
+}
+
+// openInstance uses the repository in dir and creates it if there is none. removeAll cleans the host up after the test.
+func openInstance(t testing.TB, dir string, removeAll bool) *instance {
 	repo, err := git.PlainInit(dir, false)
+	if errors.Is(err, git.ErrRepositoryAlreadyExists) {
+		repo, err = git.PlainOpen(dir)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +55,10 @@ func newInstance(t testing.TB) *instance {
 			t.Log(i.command("systemctl", i.user("list-units", "--all", "--no-legend", "--plain", "e2e*")...))
 			t.Log(i.command("journalctl", i.user("--no-pager", "--lines=25", "--output=cat")...))
 		}
-		i.commit(nil)
-		i.run("--allow-empty")
+		if removeAll {
+			i.commit(nil)
+			i.run("--allow-empty")
+		}
 	})
 	return i
 }
@@ -84,7 +94,9 @@ func (i *instance) commit(files map[string]string) {
 // run returns the output of a run and whether it reported that everything is fine.
 func (i *instance) run(args ...string) (string, bool) {
 	out, err := exec.Command("quadkeeper", append([]string{"run", "--repo", i.repo}, args...)...).CombinedOutput()
-	i.Logf("run %v: %s", args, out)
+	if len(out) > 0 {
+		i.Logf("run %v: %s", args, out)
+	}
 	return string(out), err == nil
 }
 
@@ -95,7 +107,8 @@ func (i *instance) mustRun() {
 	}
 }
 
-func (i *instance) reason(component string) string {
+// status returns the state and the reason of a component.
+func (i *instance) status(component string) string {
 	out, _ := exec.Command("quadkeeper", "status", "--json").Output()
 	var status struct {
 		Components []struct{ Name, State, Reason string }
@@ -139,6 +152,19 @@ func (i *instance) expectContains(what, got, want string) {
 	if !strings.Contains(got, want) {
 		i.Errorf("%s: %q does not contain %q", what, got, want)
 	}
+}
+
+// waitFor runs quadkeeper until the component has the state.
+func (i *instance) waitFor(component, state string) {
+	i.Helper()
+	for range 40 {
+		i.run()
+		if strings.HasPrefix(i.status(component), state+":") {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	i.Fatalf("%s is %q, want %q", component, i.status(component), state)
 }
 
 // startRegistry serves the image in /image under every name and tag.

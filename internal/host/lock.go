@@ -1,10 +1,13 @@
 package host
 
 import (
+	"context"
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 var ErrLocked = errors.New("another run of this instance is active")
@@ -26,4 +29,30 @@ func Lock(dir string) (unlock func(), err error) {
 		return nil, err
 	}
 	return func() { _ = f.Close() }, nil
+}
+
+// WaitForLock is Lock for commands that are quick themselves and can wait for a run to end.
+func WaitForLock(ctx context.Context, dir string) (unlock func(), err error) {
+	for {
+		unlock, err := Lock(dir)
+		if !errors.Is(err, ErrLocked) {
+			return unlock, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// Boot identifies the time since the runtime directory was last emptied, which happens at every boot.
+// The boot ID of the kernel does not work in a container.
+func Boot(dir string) (string, error) {
+	file := filepath.Join(dir, "boot")
+	if id, err := os.ReadFile(file); err == nil && len(id) > 0 {
+		return string(id), nil
+	}
+	id := rand.Text()
+	return id, os.WriteFile(file, []byte(id), 0o600)
 }

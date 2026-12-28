@@ -26,22 +26,39 @@ chmod -R a+rX "$bin"
 
 docker run --detach --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp quadkeeper-e2e >/dev/null
 docker cp --quiet "$bin/." "$name:/usr/local/bin/"
-# Early in the boot systemctl cannot connect yet and prints "offline" or nothing.
-booted=""
-for _ in $(seq 60); do
-  booted=$(docker exec "$name" systemctl is-system-running --wait 2>/dev/null || true)
-  [[ $booted =~ ^(running|degraded)$ ]] && docker exec "$name" systemctl --quiet is-active user@1001.service && break
-  booted=""
-  sleep 0.5
-done
-[[ -n $booted ]] || { echo "the test host did not start"; exit 1; }
 
-docker exec --user home --workdir /home/home "$name" e2e.test -test.v "$@" >"$bin/rootless.log" 2>&1 &
-rootless=$!
+wait_for_boot() {
+  local state
+  for _ in $(seq 60); do
+    # Early in the boot systemctl cannot connect yet and prints "offline" or nothing.
+    state=$(docker exec "$name" systemctl is-system-running --wait 2>/dev/null || true)
+    [[ $state =~ ^(running|degraded)$ ]] && docker exec "$name" systemctl --quiet is-active user@1001.service && return
+    sleep 0.5
+  done
+  echo "the test host did not start"
+  return 1
+}
+
+# Runs the test program as both users at the same time.
 status=0
-docker exec "$name" e2e.test -test.v "$@" >"$bin/root.log" 2>&1 || status=1
-wait "$rootless" || status=1
-for mode in root rootless; do
-  sed "s/^/[$mode] /" "$bin/$mode.log"
-done
+run_tests() {
+  docker exec --user home --workdir /home/home "$name" e2e.test -test.v "$@" >"$bin/rootless.log" 2>&1 &
+  local rootless=$! mode
+  docker exec "$name" e2e.test -test.v "$@" >"$bin/root.log" 2>&1 || status=1
+  wait "$rootless" || status=1
+  for mode in root rootless; do
+    sed "s/^/[$mode] /" "$bin/$mode.log"
+  done
+}
+
+wait_for_boot
+if (($#)); then
+  run_tests "$@"
+else
+  # The last test leaves an unconfirmed version behind, which has to survive the reboot.
+  run_tests -test.skip AfterReboot
+  docker restart --timeout 10 "$name" >/dev/null
+  wait_for_boot
+  run_tests -test.run AfterReboot
+fi
 exit "$status"
