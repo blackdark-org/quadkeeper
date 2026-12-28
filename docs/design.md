@@ -204,18 +204,20 @@ paperless-db = "paperless.db_password"
 
 Services are found from the files; they need no listing. File names of units must be unique per host and user, and so must the names of Podman secrets.
 
-- Files ending in `.gotmpl` are Go templates. A missing value is an error. All other files are installed unchanged.
-- Templates read `.values` and `.secrets`. The file for the user overrides the file for the host, which overrides the shared one. Tables are merged key by key, everything else is replaced.
+- Files ending in `.gotmpl` are Go templates. A missing value is an error. All other files are installed unchanged. `component.toml` cannot be a template.
+- Templates read `.values`, `.secrets`, `.host` and `.user`. Besides the functions built into Go there are `join "," .values.list` and `json .values.table`. The file for the user overrides the file for the host, which overrides the shared one. Tables are merged key by key, everything else is replaced.
 - Small per-host changes can use Quadlet drop-ins (`foo.container.d/*.conf`) in place of template conditions.
-- `validate` checks everything without touching a host, so it can run in CI.
+- The host is found under its host name, or under the name given with `--host`. A host or user that `hosts.toml` does not have is an error, so a typo cannot remove anything.
+- A mistake that concerns one component, such as a missing value or a component that does not exist, makes only that one pending.
+- `validate` checks all hosts without touching one, so it can run in CI. It needs Podman and systemd on the machine, but no SOPS key: the names of the secrets are readable without it.
 
 ## Secrets
 
-Secrets are SOPS files in the repository, decrypted in memory. They reach a service as a Podman secret or a rendered env file. Values never appear in plans, logs, errors or notifications.
+Secrets are SOPS files in the repository, decrypted in memory. SOPS finds its key the usual way, for example through `SOPS_AGE_KEY_FILE`. They reach a service as a Podman secret or a rendered env file. Values never appear in plans, logs, errors or notifications.
 
 Unit files cannot use secrets; `.secrets` is empty there, so a template that tries fails. systemd shows the content of units to every user on the host.
 
-quadkeeper creates, replaces and deletes only its own Podman secrets, by the same rules as for [files](#removal). Replacing a secret does not affect a running container; it sees the new value after its restart.
+quadkeeper creates, replaces and deletes only its own Podman secrets, by the same rules as for [files](#removal). It recognises them by a label with the name of the component. Another label holds a keyed hash of the value, so a secret that someone changed or deleted is noticed and restored without reading it. Replacing a secret does not affect a running container; it sees the new value after its restart.
 
 Installed files, saved versions and the staging directory can contain secret values. The `quadkeeper` and component directories are readable only by the instance's user (0700). Files and subdirectories inside keep the mode from Git, because a container that runs as another user must still be able to read a mounted config file. Files left in the staging directory are deleted at the start of the next run.
 

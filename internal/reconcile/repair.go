@@ -46,7 +46,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 	if err != nil {
 		return err
 	}
-	onHost, err := p.readFiles(saved)
+	onHost, err := p.readFiles(ctx, saved)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 
 	affected := map[string]bool{}
 	if changed {
-		affected = saved.Affected(onHost, facts.Installed.Units, filepath.Join(p.Paths.Quadlet, name))
+		affected = saved.Affected(onHost, facts.Installed.Units, facts.Settings.RestartOn, filepath.Join(p.Paths.Quadlet, name))
 	}
 	for _, unit := range facts.Restarting {
 		affected[unit] = true
@@ -78,7 +78,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 	if changed {
 		p.Log("%s: restoring changed files", name)
 		p.step("restore files")
-		if err := p.writeFiles(saved); err != nil {
+		if err := p.writeFiles(ctx, saved); err != nil {
 			return err
 		}
 		if err := p.Systemd.Reload(ctx); err != nil {
@@ -110,9 +110,19 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 }
 
 // readFiles reads what the host has in place of the files of saved.
-func (p *run) readFiles(saved component.Component) (component.Component, error) {
+func (p *run) readFiles(ctx context.Context, saved component.Component) (component.Component, error) {
 	onHost := component.Component{Name: saved.Name}
 	for _, f := range saved.Files {
+		if component.Classify(f.Path) == component.PodmanSecret {
+			isCurrent, err := p.secretIsCurrent(ctx, saved.Name, f)
+			if err != nil {
+				return onHost, err
+			}
+			if isCurrent {
+				onHost.Files = append(onHost.Files, f)
+			}
+			continue
+		}
 		target := p.targetPath(saved.Name, f.Path)
 		data, err := os.ReadFile(target)
 		if errors.Is(err, fs.ErrNotExist) {

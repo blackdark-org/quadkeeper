@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,6 +68,54 @@ func TestInstallUpdateRemove(t *testing.T) {
 	i.expect("removed timer", i.property("e2e-job.timer", "LoadState")+i.property("e2e-job.timer", "ActiveState"), "not-foundinactive")
 	i.expect("volume and network of the removed component", i.command("podman", "volume", "ls", "-q", "--filter=name=e2e-data")+" "+i.command("podman", "network", "ls", "-q", "--filter=name=e2e-net"), "systemd-e2e-data systemd-e2e-net")
 	i.expect("new service", i.property("e2e-other.service", "ActiveState"), "active")
+}
+
+func TestSecretsAndValidation(t *testing.T) {
+	t.Setenv("SOPS_AGE_KEY_FILE", "/usr/local/bin/testdata/age.key")
+	secrets, err := os.ReadFile("/usr/local/bin/testdata/secrets.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := newInstance(t)
+	registry, _ := startRegistry(t)
+	unit := "[Container]\nImage=e2e.image\nHealthCmd=true\nHealthInterval=500ms\nEnvironmentFile=./app.env\nSecret=e2e-db,type=env,target=DB\nVolume=./app.env:/app.env\nUser=1234\nExec=sh -c 'trap \"exit 0\" TERM; sleep infinity & wait'\n"
+	files := map[string]string{
+		"/secrets/shared.yaml":  string(secrets),
+		"/values/e2e.toml":      "name = \"from values\"\n",
+		"app/component.toml":    quick + "[podman_secrets]\ne2e-db = \"paperless.db_password\"\n",
+		"app/e2e.image":         image(registry),
+		"app/e2e-app.container": unit,
+		"app/app.env.gotmpl":    "PORT={{.secrets.paperless.port}}\nNAME={{.values.name}}\n",
+	}
+	show := func() string {
+		return i.command("podman", "exec", "systemd-e2e-app", "sh", "-c", "echo $DB $PORT $NAME")
+	}
+	i.commit(files)
+	i.expectContains("valid repository", i.command("quadkeeper", "validate", "--repo", i.repo), "0 errors, 0 warnings")
+	i.waitFor("app", "ready")
+	i.expect("secrets", show(), "hunter2-secret 5432 from values")
+
+	i.command("podman", "secret", "rm", "e2e-db")
+	i.mustRun()
+	i.expect("restored secret", show(), "hunter2-secret 5432 from values")
+
+	files["app/component.toml"] = quick + "[podman_secrets]\ne2e-db = \"paperless.port\"\n"
+	files["app/e2e-app.container"] = strings.Replace(unit, "sh -c '", "sh -c '[ $$DB = 5432 ] && exit 1; ", 1)
+	i.commit(files)
+	i.run()
+	i.expectContains("bad secret", i.status("app"), "rolled back: ")
+	i.expect("secrets after the rollback", show(), "hunter2-secret 5432 from values")
+
+	i.commit(map[string]string{
+		"app/e2e-warn.service": "[Service]\nExecStart=/nope/tool\n",
+		"bad/e2e-bad.service":  "[Unit]\nRequires=e2e-nope.service\n[Service]\nExecStart=/nope/tool\n",
+	})
+	out := i.command("quadkeeper", "validate", "--repo", i.repo)
+	i.expectContains("missing program", out, ": app: e2e-warn.service: Command /nope/tool is not executable")
+	i.expectContains("missing unit", out, ": bad: e2e-bad.service: ")
+	i.expectContains("summary", out, "1 errors, 2 warnings")
+	i.run()
+	i.expect("removed secret", i.command("podman", "secret", "ls", "--format={{.Name}}"), "e2e-db") // app is invalid on the host and stays
 }
 
 func TestRejectedComponents(t *testing.T) {
@@ -170,7 +218,7 @@ func TestKilledRunIsFinishedByTheNext(t *testing.T) {
 	for n, delay := range []time.Duration{20, 60, 120, 250, 500} {
 		text := fmt.Sprintf("[Service]\nTimeoutStopSec=1\nExecStart=/usr/bin/sleep %d\n", 1000+n)
 		i.commit(map[string]string{"app/component.toml": quick, "app/e2e-app.service": text})
-		run := exec.Command("quadkeeper", "run", "--repo", i.repo)
+		run := i.runCommand()
 		if err := run.Start(); err != nil {
 			t.Fatal(err)
 		}

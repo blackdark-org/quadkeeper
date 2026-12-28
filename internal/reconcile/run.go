@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
-	"github.com/blackdark-org/quadkeeper/internal/gitrepo"
 	"github.com/blackdark-org/quadkeeper/internal/host"
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
@@ -34,6 +33,9 @@ type Podman interface {
 	Pull(ctx context.Context, image component.Image, reference string) error
 	Inspect(ctx context.Context, reference string) (host.Image, error)
 	Health(ctx context.Context) (map[string]host.Health, error)
+	Secrets(ctx context.Context) (map[string]host.Secret, error)
+	SaveSecret(ctx context.Context, name string, secret host.Secret, value []byte) error
+	DeleteSecret(ctx context.Context, name string) error
 }
 
 type Quadlet interface {
@@ -55,6 +57,12 @@ type Runner struct {
 	Step func(name string)
 }
 
+// Snapshot is what Git describes for the instance.
+type Snapshot struct {
+	Commit     string
+	Components []component.Component
+}
+
 type Options struct{ AllowEmpty bool }
 
 var ErrWouldRemoveAll = errors.New("Git has no components for this instance, but some are installed; use --allow-empty to remove them all")
@@ -70,9 +78,11 @@ type run struct {
 	// errs holds unexpected errors by component. The rest of the run leaves these components alone.
 	errs  map[string]error
 	units map[string][]component.Unit
+	// secrets are the Podman secrets on the host, once something needs them.
+	secrets map[string]host.Secret
 }
 
-func (r *Runner) Run(ctx context.Context, snapshot gitrepo.Snapshot, options Options) error {
+func (r *Runner) Run(ctx context.Context, snapshot Snapshot, options Options) error {
 	unlock, err := host.Lock(r.Paths.Runtime)
 	if err != nil {
 		return err

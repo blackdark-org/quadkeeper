@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -27,10 +28,15 @@ type Host struct {
 	Local map[string]string
 	// Healthchecks holds the digests of images that bring a healthcheck.
 	Healthchecks map[string]bool
+	// PodmanSecrets and SecretValues describe the Podman secrets by name.
+	PodmanSecrets map[string]host.Secret
+	SecretValues  map[string]string
 	// Behaviours says how processes behave whose unit contains the key, for example an image digest.
 	Behaviours map[string]Behaviour
 	// BeforeChange is called before every change to systemd or Podman.
 	BeforeChange func(name string)
+	// MissingPrograms is the start of command lines whose program does not exist.
+	MissingPrograms string
 	// Pulls lists all downloads.
 	Pulls []string
 
@@ -87,6 +93,7 @@ func New(t testing.TB) *Host {
 			Runtime: filepath.Join(root, "run"),
 		},
 		Registry: map[string]string{}, Local: map[string]string{},
+		PodmanSecrets: map[string]host.Secret{}, SecretValues: map[string]string{},
 		Healthchecks: map[string]bool{}, Behaviours: map[string]Behaviour{},
 		units: map[string]*unit{}, enabled: map[string]bool{},
 		clock: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -387,6 +394,23 @@ func (h *Host) Health(context.Context) (map[string]host.Health, error) {
 	return health, nil
 }
 
+func (h *Host) Secrets(context.Context) (map[string]host.Secret, error) {
+	return maps.Clone(h.PodmanSecrets), nil
+}
+
+func (h *Host) SaveSecret(_ context.Context, name string, secret host.Secret, value []byte) error {
+	h.change("save secret " + name)
+	h.PodmanSecrets[name], h.SecretValues[name] = secret, string(value)
+	return nil
+}
+
+func (h *Host) DeleteSecret(_ context.Context, name string) error {
+	h.change("delete secret " + name)
+	delete(h.PodmanSecrets, name)
+	delete(h.SecretValues, name)
+	return nil
+}
+
 func (h *Host) Exists(_ context.Context, reference string) (bool, error) {
 	if h.Local[reference] != "" {
 		return true, nil
@@ -424,7 +448,7 @@ func pin(reference, digest string) string {
 	return reference[:strings.LastIndexByte(reference, ':')] + "@" + digest
 }
 
-var containerKeys = []string{"Image", "Exec", "Volume", "Network", "Pod", "EnvironmentFile", "Environment", "ContainerName", "ServiceName", "Pull", "HealthCmd"}
+var containerKeys = []string{"Image", "Exec", "Volume", "Network", "Pod", "EnvironmentFile", "Environment", "ContainerName", "ServiceName", "Pull", "HealthCmd", "Secret"}
 
 var unitSuffix = map[string]string{".container": "", ".pod": "-pod", ".network": "-network", ".volume": "-volume", ".image": "-image"}
 
@@ -522,6 +546,8 @@ func (h *Host) Verify(_ context.Context, dir string, units []string) (map[string
 			problems[name] = err.Error()
 		} else if path.Ext(name) == ".service" && unit.Last("Service", "ExecStart") == "" {
 			problems[name] = "Service has no ExecStart="
+		} else if command := unit.Last("Service", "ExecStart"); h.MissingPrograms != "" && strings.HasPrefix(command, h.MissingPrograms) {
+			problems[name] = name + ": Command " + command + " is not executable: No such file or directory"
 		}
 	}
 	return problems, nil

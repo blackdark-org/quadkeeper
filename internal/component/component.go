@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -20,6 +21,7 @@ const (
 )
 
 type File struct {
+	// Path is relative to the component. Podman secrets have one as well, see SecretPath.
 	Path string
 	Exec bool
 	Data []byte
@@ -42,7 +44,17 @@ const (
 	QuadletDropIn
 	Plain
 	PlainDropIn
+	PodmanSecret
 )
+
+const secretDir = ".podman-secrets"
+
+// SecretPath is where a component keeps the value of a Podman secret among its files, so that a secret is saved,
+// compared and rolled back like any other file.
+func SecretPath(name string) string { return secretDir + "/" + name }
+
+// Podman refuses secrets of this size and above.
+const maxSecretSize = 512000
 
 var (
 	quadletTypes     = []string{".container", ".pod", ".network", ".volume", ".image"}
@@ -51,8 +63,9 @@ var (
 	validName        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
-// New builds a component from its files in Git. problem is set when Git holds something that is not a regular file.
-func New(name string, files []File, problem string) Component {
+// New builds a component from its rendered files. problem is set when something is wrong with them already.
+// secret returns the value for a key of the instance's secrets.
+func New(name string, files []File, problem string, secret func(key string) ([]byte, error)) Component {
 	c := Component{Name: name, Settings: DefaultSettings, Problem: problem}
 	for _, f := range files {
 		if f.Path != settingsFile {
@@ -66,11 +79,31 @@ func New(name string, files []File, problem string) Component {
 			c.Problem = settingsFile + ": " + err.Error()
 		}
 	}
-	slices.SortFunc(c.Files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	if c.Problem == "" {
 		c.Problem = c.check()
 	}
+	if c.Problem == "" {
+		c.Problem = c.addSecrets(secret)
+	}
+	slices.SortFunc(c.Files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	return c
+}
+
+func (c *Component) addSecrets(secret func(key string) ([]byte, error)) string {
+	for _, name := range slices.Sorted(maps.Keys(c.Settings.PodmanSecrets)) {
+		if !validName.MatchString(name) {
+			return fmt.Sprintf("podman_secrets: %q is not a valid name", name)
+		}
+		value, err := secret(c.Settings.PodmanSecrets[name])
+		if err != nil {
+			return "podman_secrets: " + err.Error()
+		}
+		if len(value) == 0 || len(value) >= maxSecretSize {
+			return fmt.Sprintf("podman_secrets: %s has %d bytes; Podman accepts 1 to %d", name, len(value), maxSecretSize-1)
+		}
+		c.Files = append(c.Files, File{Path: SecretPath(name), Data: value})
+	}
+	return ""
 }
 
 func (c Component) check() string {
@@ -88,8 +121,19 @@ func (c Component) check() string {
 			return f.Path + ": template units are not supported"
 		case slices.Contains(quadletTypes, "."+strings.TrimSuffix(dir, ".d")) && strings.HasSuffix(dir, ".d"):
 			return f.Path + ": this drop-in would apply to every component"
-		case path.Base(f.Path) == pinFile:
+		case path.Base(f.Path) == pinFile || kind == PodmanSecret:
 			return f.Path + ": the name is reserved"
+		}
+	}
+	return c.checkRestartOn()
+}
+
+func (c Component) checkRestartOn() string {
+	for unit, files := range c.Settings.RestartOn {
+		for _, p := range append([]string{unit}, files...) {
+			if !slices.ContainsFunc(c.Files, func(f File) bool { return contains(p, f.Path) }) {
+				return "restart_on: the component has no file " + p
+			}
 		}
 	}
 	return ""
@@ -97,6 +141,9 @@ func (c Component) check() string {
 
 // Classify tells where a file belongs. Quadlet searches its directories recursively, systemd does not.
 func Classify(p string) Kind {
+	if strings.HasPrefix(p, secretDir+"/") {
+		return PodmanSecret
+	}
 	ext := path.Ext(p)
 	dir := path.Dir(p)
 	if unit, isDropIn := strings.CutSuffix(path.Base(dir), ".d"); isDropIn && ext == ".conf" {
@@ -124,12 +171,24 @@ func (c Component) File(p string) (File, bool) {
 	return c.Files[i], true
 }
 
-// UnitFiles returns the file names systemd and Quadlet know this component's units by.
-func (c Component) UnitFiles() []string {
+// Paths returns the paths of all files.
+func (c Component) Paths() []string {
+	paths := make([]string, len(c.Files))
+	for i, f := range c.Files {
+		paths[i] = f.Path
+	}
+	return paths
+}
+
+// Claims returns the names among files that only one component of an instance can use.
+func Claims(files []string) []string {
 	var names []string
-	for _, f := range c.Files {
-		if k := Classify(f.Path); k == Quadlet || k == Plain {
-			names = append(names, path.Base(f.Path))
+	for _, p := range files {
+		switch Classify(p) {
+		case Quadlet, Plain:
+			names = append(names, path.Base(p))
+		case PodmanSecret:
+			names = append(names, "Podman secret "+path.Base(p))
 		}
 	}
 	return names
