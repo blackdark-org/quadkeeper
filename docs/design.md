@@ -86,6 +86,8 @@ Services are started without waiting for systemd (`--no-block`), and quadkeeper 
 
 A service that is crashing, or that belongs to a version that failed, is stopped before systemd reloads. Otherwise systemd applies the `RestartSec` of the new files to the restart it was already waiting for. It can then start the new version just before quadkeeper does, and that restart would count as a crash of the new version.
 
+What does not run is started, not restarted. `systemctl` hands over one unit after the other, and a restart of a network would interrupt the start that its container has just caused. A unit that has failed while systemd still has a job for it is not judged yet.
+
 ### Changed networks and volumes
 
 Podman cannot change a network. It has to be deleted and created again, which stops every container on it, also those of other components. So a component with a changed `.network` file stays pending until one of these is true:
@@ -94,7 +96,7 @@ Podman cannot change a network. It has to be deleted and created again, which st
 - its `component.toml` sets `recreate_networks = true`
 - the component has never worked, so there is nothing to protect
 
-quadkeeper then stops what is on the network, deletes it, installs the new version and starts everything again that was running before, including services of suspended components. A rollback brings the old network back in the same way. When a container that quadkeeper did not install is on the network, the component stays pending.
+quadkeeper then stops what is on the network, deletes it, installs the new version, waits until the new network exists, and starts everything again that was running before, including services of suspended components. A rollback brings the old network back in the same way. When a container that quadkeeper did not install is on the network, the component stays pending.
 
 A changed `.volume` file always stays pending while the volume exists, because deleting it deletes its data. Once someone has deleted the volume by hand, the next run creates the new one.
 

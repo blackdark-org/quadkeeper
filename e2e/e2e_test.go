@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -254,6 +255,8 @@ func TestServiceWhoseDependencyFailsIsHeld(t *testing.T) {
 
 func TestChangedNetwork(t *testing.T) {
 	i := newInstance(t)
+	// quadkeeper keeps networks, so an earlier run of this test leaves its own behind.
+	_ = exec.Command("podman", "network", "rm", "--force", "systemd-e2e-shared").Run()
 	prefix := "10.98." // both modes run at the same time on one machine
 	if !isRoot {
 		prefix = "10.97."
@@ -264,8 +267,9 @@ func TestChangedNetwork(t *testing.T) {
 		"net/e2e.image":           image(registry),
 		"net/e2e-shared.network":  "[Network]\nSubnet=" + prefix + "1.0/24\n",
 		"net/e2e-proxy.container": container + "Network=e2e-shared.network\n",
-		"web/component.toml":      quick,
+		"web/component.toml":      "depends_on = [\"net\"]\n" + quick,
 		"web/e2e-web.container":   container + "Network=e2e-shared.network\n",
+		"web/e2e-named.container": container + "Network=systemd-e2e-shared\n",
 	}
 	subnet := func() string {
 		return i.command("podman", "network", "inspect", "systemd-e2e-shared", "--format={{range .Subnets}}{{.Subnet}}{{end}}")
@@ -291,6 +295,7 @@ func TestChangedNetwork(t *testing.T) {
 	i.expect("net", i.status("net"), "unconfirmed: ")
 	i.expect("network", subnet(), prefix+"2.0/24")
 	i.expect("service of another component", i.property("e2e-web.service", "ActiveState"), "active")
+	i.mustBeActive("e2e-named.service")
 
 	// A gateway outside the subnet makes Podman refuse the network, so the old one has to come back.
 	i.waitFor("net", "ready")

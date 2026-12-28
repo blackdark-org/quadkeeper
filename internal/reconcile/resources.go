@@ -117,6 +117,17 @@ func (p *run) removeNetworks(ctx context.Context, old component.Component, insta
 	return "", nil
 }
 
+// createNetworks starts the units of the deleted networks and waits for them. systemd does not know that containers
+// which name a network as Podman does need its unit, so it would start both at the same time.
+func (p *run) createNetworks(ctx context.Context, c change, settings component.Settings) (string, error) {
+	units := slices.DeleteFunc(slices.Clone(c.next.Units), func(u component.Unit) bool { return !slices.Contains(c.networks, u.Source) })
+	reason, err := p.start(ctx, launch{units: units, affected: c.affected, settings: settings})
+	for _, u := range units {
+		delete(c.affected, u.Name)
+	}
+	return reason, err
+}
+
 // keepImages protects the images a rollback needs from being pruned, and stops protecting those that are not needed any
 // more. updating names a component that is about to change.
 func (p *run) keepImages(ctx context.Context, updating string) error {

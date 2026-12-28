@@ -175,6 +175,11 @@ func (p *run) replace(ctx context.Context, name string, c change) (string, error
 	if err := p.Systemd.Reload(ctx); err != nil || reason != "" {
 		return reason, err
 	}
+	if len(c.networks) > 0 {
+		if reason, err := p.createNetworks(ctx, c, facts.Settings); reason != "" || err != nil {
+			return reason, err
+		}
+	}
 	return p.start(ctx, launch{c.next.Units, c.affected, facts.Settings, false, facts.Displaced})
 }
 

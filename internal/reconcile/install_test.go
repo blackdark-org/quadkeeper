@@ -72,6 +72,23 @@ func TestRestartsOnlyWhatAChangeAffects(t *testing.T) {
 	}
 }
 
+// systemd restarts the first service a second time when it restarts the one it requires.
+func TestUpdateOfServicesThatRequireEachOther(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	at := func(version string) repo {
+		return repo{
+			"web/a.service": "[Unit]\nRequires=b.service\n[Service]\nExecStart=/bin/a " + version + "\n",
+			"web/b.service": "[Service]\nExecStart=/bin/b " + version + "\n",
+		}
+	}
+	w.apply(at("1"))
+	w.apply(at("2"))
+	w.expectState("web", state.Unconfirmed, "")
+	w.expectRuns("a.service", "/bin/a 2")
+	w.expectRuns("b.service", "/bin/b 2")
+}
+
 func TestJobsAreInstalledButNotRun(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

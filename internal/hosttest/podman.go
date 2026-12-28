@@ -24,6 +24,14 @@ func (h *Host) createResource(text string) {
 	}
 }
 
+// missesNetwork tells whether a container names a network as Podman does that does not exist.
+func (h *Host) missesNetwork(text string) bool {
+	unit, _ := unitfile.Parse([]byte(text))
+	name := unit.Last("Container", "Network")
+	_, exists := h.Networks[name]
+	return name != "" && !exists && path.Ext(name) != ".network"
+}
+
 func (h *Host) ResourceExists(_ context.Context, isNetwork bool, name string) (bool, error) {
 	resources := h.Volumes
 	if isNetwork {

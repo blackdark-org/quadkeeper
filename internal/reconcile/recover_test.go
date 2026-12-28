@@ -324,25 +324,49 @@ func TestErrorInOneComponentDoesNotStopTheOthers(t *testing.T) {
 	w.expectRuns("web.service", "@sha256:app2")
 }
 
+// tryStopped tells the run to stop at its nth change, as systemctl stop does.
+func (w *world) tryStopped(n int, r repo) (finished bool) {
+	w.Helper()
+	ctx, stop := context.WithCancel(w.Context())
+	defer stop()
+	steps := 0
+	step := func(string) {
+		if steps == n {
+			stop()
+		}
+		steps++
+	}
+	w.ctx, w.runner.Step, w.host.BeforeChange = ctx, step, step
+	_ = w.try(r, options{})
+	w.ctx, w.runner.Step, w.host.BeforeChange = w.Context(), nil, nil
+	return steps <= n
+}
+
+func TestStoppedRepairStillRestartsTheService(t *testing.T) {
+	t.Parallel()
+	r := v1.with(repo{"web/web.container": container("app:1", "Volume=./conf:/c")})
+	for n := 0; ; n++ {
+		w := installed(t, r)
+		w.must(os.WriteFile(w.quadletFile("web/conf"), []byte("edited"), 0o644))
+		finished := w.tryStopped(n, r)
+		w.apply(r)
+		w.expectState("web", state.Ready, "")
+		w.expectFile(w.quadletFile("web/conf"), "1")
+		if w.host.Starts("web.service") < 2 {
+			t.Errorf("stopped at change %d: web still uses the edited file", n)
+		}
+		if finished {
+			return
+		}
+	}
+}
+
 func TestStoppedRunBlamesNoVersion(t *testing.T) {
 	t.Parallel()
 	next := v2.with(repo{"web/extra.service": "[Service]\nExecStart=/x\n[Install]\nWantedBy=default.target\n", "web/conf": "2"})
 	for n := 0; ; n++ {
 		w := confirmed(t, hosttest.Behaviour{})
-		ctx, cancel := context.WithCancel(t.Context())
-		w.ctx = ctx
-		steps := 0
-		step := func(string) {
-			if steps == n {
-				cancel()
-			}
-			steps++
-		}
-		w.runner.Step, w.host.BeforeChange = step, step
-		_ = w.try(next, options{})
-		cancel()
-		w.runner.Step, w.host.BeforeChange, w.ctx = nil, nil, t.Context()
-		if steps <= n {
+		if finished := w.tryStopped(n, next); finished {
 			break
 		}
 		w.apply(next)
