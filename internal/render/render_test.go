@@ -85,6 +85,8 @@ func TestProblemsOfAComponent(t *testing.T) {
 		"template and plain file":  {map[string]string{"a.env.gotmpl": "", "a.env": ""}, plain, "also has a.env"},
 		"template for settings":    {map[string]string{"component.toml.gotmpl": ""}, plain, "cannot be a template"},
 		"symbolic link":            {map[string]string{"a": "link"}, plain, "a: symbolic links"},
+		"link instead of values":   {map[string]string{"../../values/shared.toml": "link", "a.env.gotmpl": "{{.values.a}}"}, plain, "values/shared.toml: symbolic links"},
+		"path that leads out":      {map[string]string{"../../components/web/../x": ""}, plain, "leads out"},
 		"no files":                 {map[string]string{}, plain, "no such component"},
 		"reserved name":            {map[string]string{".podman-secrets/x": ""}, plain, "reserved"},
 		"restart_on without file":  {map[string]string{"a.container": "", "component.toml": "[restart_on]\n\"a.container\" = [\"nope\"]"}, plain, "no file nope"},
@@ -92,7 +94,11 @@ func TestProblemsOfAComponent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{"secrets/shared.yaml": "key: value\ntable: {a: b}\nempty: ''\n"}
 			for p, text := range test.files {
-				files["components/web/"+p] = text
+				if outside, ok := strings.CutPrefix(p, "../../"); ok {
+					files[outside] = text
+				} else {
+					files["components/web/"+p] = text
+				}
 			}
 			if got := web(t, files, test.read).Problem; !strings.Contains(got, test.want) || (got == "") != (test.want == "") {
 				t.Errorf("got %q, want %q", got, test.want)
@@ -164,5 +170,27 @@ func TestErrorsDoNotQuoteSecrets(t *testing.T) {
 		if c.Problem == "" || strings.Contains(c.Problem, secret) {
 			t.Errorf("%s: %q", name, c.Problem)
 		}
+	}
+}
+
+func TestRepositoryThatCannotBeUsed(t *testing.T) {
+	for name, test := range map[string]struct {
+		files  map[string]string
+		reason string
+	}{
+		"component outside":     {map[string]string{"hosts.toml": "[hosts.one.users.apps]\ncomponents = [\"../../x\"]\n"}, "../../x"},
+		"parent directory":      {map[string]string{"hosts.toml": "[hosts.one.users.apps]\ncomponents = [\"..\"]\n"}, "component name"},
+		"name of a drop-in":     {map[string]string{"hosts.toml": "[hosts.one.users.apps]\ncomponents = [\"a.container.d\"]\n"}, "component name"},
+		"link instead of hosts": {map[string]string{"hosts.toml": "link"}, "symbolic links"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var tree gitrepo.Tree
+			for p, text := range test.files {
+				tree.Files = append(tree.Files, gitrepo.File{Path: p, Data: []byte(text), Irregular: text == "link"})
+			}
+			if _, err := Load(tree); err == nil || !strings.Contains(err.Error(), test.reason) {
+				t.Errorf("got %v, want %q", err, test.reason)
+			}
+		})
 	}
 }

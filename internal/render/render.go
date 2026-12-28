@@ -32,6 +32,8 @@ type Instance struct{ Host, User string }
 
 func (i Instance) String() string { return i.Host + "/" + i.User }
 
+var errIrregular = errors.New("symbolic links and submodules are not supported")
+
 type Repository struct {
 	files     map[string]gitrepo.File
 	instances map[Instance][]string
@@ -45,6 +47,9 @@ func Load(tree gitrepo.Tree) (Repository, error) {
 	file, ok := r.files[hostsFile]
 	if !ok {
 		return r, fmt.Errorf("the repository has no %s", hostsFile)
+	}
+	if file.Irregular {
+		return r, fmt.Errorf("%s: %w", hostsFile, errIrregular)
 	}
 	var content struct {
 		Hosts map[string]struct {
@@ -63,6 +68,11 @@ func Load(tree gitrepo.Tree) (Repository, error) {
 	for host, h := range content.Hosts {
 		for user, u := range h.Users {
 			names := slices.Sorted(slices.Values(u.Components))
+			for _, name := range names {
+				if err := component.CheckName(name); err != nil {
+					return r, fmt.Errorf("%s: %s/%s: %w", hostsFile, host, user, err)
+				}
+			}
 			if unique := slices.Compact(slices.Clone(names)); len(unique) != len(names) {
 				return r, fmt.Errorf("%s: %s/%s lists a component twice", hostsFile, host, user)
 			}
@@ -108,7 +118,7 @@ func (r Repository) component(name string, data data) component.Component {
 		}
 		f := r.files[full]
 		if f.Irregular {
-			complain(p, "symbolic links and submodules are not supported")
+			complain(p, errIrregular.Error())
 			continue
 		}
 		rendered := component.File{Path: p, Exec: f.Exec, Data: f.Data}

@@ -49,6 +49,9 @@ func (r Repository) merged(instance Instance, dir, ext string, parse func([]byte
 		if !ok {
 			continue
 		}
+		if f.Irregular {
+			return nil, fmt.Errorf("%s: %w", p, errIrregular)
+		}
 		parsed, err := parse(f.Data)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %s", p, strings.Join(strings.Fields(err.Error()), " "))
