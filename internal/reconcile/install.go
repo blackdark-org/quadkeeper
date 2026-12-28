@@ -22,6 +22,9 @@ func (p *run) install(ctx context.Context, c component.Component, units []compon
 	next := &state.Installation{Version: facts.Wanted, Commit: p.commit, Units: units, Images: map[string]string{}}
 	for _, image := range images {
 		if err := p.download(ctx, image, next, facts.Installed, facts.LastGood); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
 			facts.Reason = fmt.Sprintf("image %s: %v", image.Reference, err)
 			return nil
 		}
@@ -193,6 +196,9 @@ func (p *run) passed(ctx context.Context, facts *state.Component) error {
 
 // fail handles a version that did not pass a check. It is the one being installed, or else the installed one.
 func (p *run) fail(ctx context.Context, name, reason string) error {
+	if ctx.Err() != nil {
+		return ctx.Err() // the commands failed because the run was told to stop, so this says nothing about the version
+	}
 	facts := p.state.Components[name]
 	if facts.Changing != nil {
 		facts.Installed, facts.Changing = facts.Changing, nil

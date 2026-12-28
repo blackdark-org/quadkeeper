@@ -1,6 +1,7 @@
 package reconcile_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -323,4 +324,34 @@ func TestErrorInOneComponentDoesNotStopTheOthers(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	w.expectRuns("web.service", "@sha256:app2")
+}
+
+func TestStoppedRunBlamesNoVersion(t *testing.T) {
+	t.Parallel()
+	next := v2.with(repo{"web/extra.service": "[Service]\nExecStart=/x\n[Install]\nWantedBy=default.target\n", "web/conf": "2"})
+	for n := 0; ; n++ {
+		w := confirmed(t, hosttest.Behaviour{})
+		ctx, cancel := context.WithCancel(t.Context())
+		w.ctx = ctx
+		steps := 0
+		step := func(string) {
+			if steps == n {
+				cancel()
+			}
+			steps++
+		}
+		w.runner.Step, w.host.BeforeChange = step, step
+		_ = w.try(next, options{})
+		cancel()
+		w.runner.Step, w.host.BeforeChange, w.ctx = nil, nil, t.Context()
+		if steps <= n {
+			break
+		}
+		w.apply(next)
+		w.expectState("web", state.Unconfirmed, "")
+		w.expectRuns("web.service", "@sha256:app2")
+		if counts := w.status("web").Counts; counts.Failures+counts.Rollbacks > 0 {
+			t.Fatalf("stopped at change %d: counted %+v", n, counts)
+		}
+	}
 }

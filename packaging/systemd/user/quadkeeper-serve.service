@@ -5,6 +5,8 @@ Conflicts=quadkeeper.timer
 
 [Service]
 ExecStart=/usr/local/bin/quadkeeper serve
+# quadkeeper ends its own commands. Without this, one of them could look like a failed update.
+KillMode=mixed
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30

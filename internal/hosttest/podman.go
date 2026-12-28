@@ -34,6 +34,11 @@ func (h *Host) ResourceExists(_ context.Context, isNetwork bool, name string) (b
 
 func (h *Host) NetworkUsers(_ context.Context, name string) ([]string, error) {
 	users := h.requiredBy(strings.TrimPrefix(name, "systemd-") + "-network.service")
+	for user, u := range h.units {
+		if u.Active == "active" && strings.Contains(u.running, "Network="+name+"\n") {
+			users = append(users, user)
+		}
+	}
 	if guest := h.NetworkGuests[name]; guest != "" {
 		users = append(users, guest)
 	}
@@ -41,7 +46,9 @@ func (h *Host) NetworkUsers(_ context.Context, name string) ([]string, error) {
 }
 
 func (h *Host) DeleteNetwork(ctx context.Context, name string) error {
-	h.change("delete network " + name)
+	if err := h.change(ctx, "delete network "+name); err != nil {
+		return err
+	}
 	if users, _ := h.NetworkUsers(ctx, name); len(users) > 0 {
 		return errors.New("network is being used")
 	}
@@ -49,14 +56,18 @@ func (h *Host) DeleteNetwork(ctx context.Context, name string) error {
 	return nil
 }
 
-func (h *Host) KeepImage(_ context.Context, image string) error {
-	h.change("keep image " + image)
+func (h *Host) KeepImage(ctx context.Context, image string) error {
+	if err := h.change(ctx, "keep image "+image); err != nil {
+		return err
+	}
 	h.Kept[image] = true
 	return nil
 }
 
-func (h *Host) ReleaseImage(_ context.Context, image string) error {
-	h.change("release image " + image)
+func (h *Host) ReleaseImage(ctx context.Context, image string) error {
+	if err := h.change(ctx, "release image "+image); err != nil {
+		return err
+	}
 	delete(h.Kept, image)
 	return nil
 }
@@ -103,14 +114,18 @@ func (h *Host) Secrets(context.Context) (map[string]host.Secret, error) {
 	return maps.Clone(h.PodmanSecrets), nil
 }
 
-func (h *Host) SaveSecret(_ context.Context, name string, secret host.Secret, value []byte) error {
-	h.change("save secret " + name)
+func (h *Host) SaveSecret(ctx context.Context, name string, secret host.Secret, value []byte) error {
+	if err := h.change(ctx, "save secret "+name); err != nil {
+		return err
+	}
 	h.PodmanSecrets[name], h.SecretValues[name] = secret, string(value)
 	return nil
 }
 
-func (h *Host) DeleteSecret(_ context.Context, name string) error {
-	h.change("delete secret " + name)
+func (h *Host) DeleteSecret(ctx context.Context, name string) error {
+	if err := h.change(ctx, "delete secret "+name); err != nil {
+		return err
+	}
 	delete(h.PodmanSecrets, name)
 	delete(h.SecretValues, name)
 	return nil
@@ -128,8 +143,10 @@ func (h *Host) Exists(_ context.Context, reference string) (bool, error) {
 	return false, nil
 }
 
-func (h *Host) Pull(_ context.Context, _ component.Image, reference string) error {
-	h.change("pull " + reference)
+func (h *Host) Pull(ctx context.Context, _ component.Image, reference string) error {
+	if err := h.change(ctx, "pull "+reference); err != nil {
+		return err
+	}
 	h.Pulls = append(h.Pulls, reference)
 	for name, digest := range h.Registry {
 		if name == reference || pin(name, digest) == reference {
