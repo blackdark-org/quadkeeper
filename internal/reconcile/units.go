@@ -3,6 +3,7 @@ package reconcile
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,9 +19,14 @@ type checker struct {
 	quadlet Quadlet
 	// dir is private to the checker and only exists during a check.
 	dir string
+	// others are Quadlet files that do not belong to a component but that components may refer to.
+	others []component.File
 	// warnMissing is told about programs that do not exist here. Without it they are a problem.
 	warnMissing func(name, text string)
 }
+
+// othersDir is not a valid name for a component.
+const othersDir = ".others"
 
 // check looks at all of stage and reports the units of candidates, or why a candidate is rejected.
 func (k checker) check(ctx context.Context, stage, candidates []component.Component) (units map[string][]component.Unit, rejected map[string]string, err error) {
@@ -39,6 +45,12 @@ func (k checker) check(ctx context.Context, stage, candidates []component.Compon
 		if err := state.WriteTemporary(filepath.Join(files, c.Name), visible); err != nil {
 			return nil, nil, err
 		}
+	}
+	others := slices.DeleteFunc(slices.Clone(k.others), func(f component.File) bool {
+		return slices.ContainsFunc(stage, func(c component.Component) bool { return c.HasQuadlet(resourceOf(f.Path)) })
+	})
+	if err := state.WriteTemporary(filepath.Join(files, othersDir), others); err != nil {
+		return nil, nil, err
 	}
 	generated, err := k.quadlet.Generate(ctx, files, out)
 	if err != nil {
@@ -172,4 +184,45 @@ func strayDropIn(c component.Component, units []component.Unit) string {
 		}
 	}
 	return ""
+}
+
+// resourcesOfOthers reads the networks and volumes in the Quadlet directory of the user, except those of quadkeeper in own.
+func resourcesOfOthers(own string) ([]component.File, error) {
+	root := filepath.Dir(own)
+	var files []component.File
+	err := filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return ignoreUnreadable(err)
+		}
+		if file == own {
+			return filepath.SkipDir
+		}
+		relative, err := filepath.Rel(root, file)
+		if err != nil || d.IsDir() || !component.IsResource(resourceOf(relative)) {
+			return err
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return ignoreUnreadable(err)
+		}
+		files = append(files, component.File{Path: relative, Data: data})
+		return nil
+	})
+	return files, err
+}
+
+// ignoreUnreadable keeps files that are not quadkeeper's from stopping a run.
+func ignoreUnreadable(err error) error {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		return nil
+	}
+	return err
+}
+
+// resourceOf returns the name of the Quadlet file that file is, or that it is a drop-in for.
+func resourceOf(file string) string {
+	if unit, ok := strings.CutSuffix(path.Base(path.Dir(file)), ".d"); ok && path.Ext(file) == ".conf" {
+		return unit
+	}
+	return path.Base(file)
 }

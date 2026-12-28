@@ -97,6 +97,22 @@ func TestDoesNotTouchWhatOthersInstalled(t *testing.T) {
 	}
 }
 
+func TestUsesNetworkThatOthersInstalled(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	network := filepath.Join(filepath.Dir(w.host.Paths.Quadlet), "proxy/shared.network")
+	w.must(errors.Join(os.MkdirAll(filepath.Dir(network), 0o755), os.WriteFile(network, []byte("[Network]\n"), 0o644),
+		w.host.Reload(t.Context())))
+	r := repo{"web/web.container": container("app:1", "Network=shared.network")}
+	w.apply(r)
+	w.expectState("web", state.Unconfirmed, "")
+
+	r["net/shared.network"] = "[Network]\n"
+	w.apply(r)
+	w.expectState("net", state.Pending, "shared-network.service already exists")
+	w.expectFile(network, "[Network]\n")
+}
+
 func TestMaskedUnitIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

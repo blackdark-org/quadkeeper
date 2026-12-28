@@ -54,7 +54,11 @@ func (p *run) validate(ctx context.Context, pending []component.Component) (map[
 // A rejected component stays as it is, so the others have to work with its installed version. That can reject more of
 // them, for example one that uses a network only the new version has.
 func (p *run) checkTogether(ctx context.Context, pending []component.Component, installed map[string]component.Component, reasons map[string]string) error {
-	check := checker{quadlet: p.Quadlet, dir: filepath.Join(p.Paths.Runtime, "staging")}
+	others, err := resourcesOfOthers(p.Paths.Quadlet)
+	if err != nil {
+		return err
+	}
+	check := checker{quadlet: p.Quadlet, dir: filepath.Join(p.Paths.Runtime, "staging"), others: others}
 	for {
 		var candidates, stage []component.Component
 		for name := range p.state.Components {

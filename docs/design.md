@@ -114,7 +114,7 @@ The rendered files of all components go to a private staging directory. Podman's
 - It ignores plain units and gives no error for them, and prints no message when it writes to a directory. The message comes from a second call with `--dryrun`. Its standard output, the generated units, is not needed and is thrown away.
 - `systemd-analyze verify` rejects a unit whose program does not exist. On a host that is right. `validate` in CI reports it as a warning, because the program may exist only on the host.
 - When a component is rejected, the others are checked against its installed version, because that is what stays on the host.
-- Quadlet files can refer to other Quadlet files in the repository, not to ones that were installed by other means.
+- Quadlet files can refer to other Quadlet files in the repository, and to `.network` and `.volume` files that something else installed in the same place: `/etc/containers/systemd` for root, `~/.config/containers/systemd` for a rootless user. quadkeeper never changes those. `validate` cannot know what is on the host and only gives a warning for them.
 - A drop-in must belong to a unit of the same component. One that would apply to every container, such as `container.d/x.conf`, makes the component invalid.
 - The generator is `/usr/libexec/podman/quadlet` or `/usr/lib/podman/quadlet`, depending on the distribution.
 
