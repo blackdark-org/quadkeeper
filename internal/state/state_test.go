@@ -51,3 +51,14 @@ func TestFailedVersionIsForgottenOnceAnotherOneWorks(t *testing.T) {
 		t.Errorf("after a working version in between: %q, want %q", got, Pending)
 	}
 }
+
+func TestHistoryIsLimited(t *testing.T) {
+	var c Component
+	for range maxHistory + 5 {
+		c.Record(Record{Result: Installed})
+	}
+	c.Record(Record{Result: Failed})
+	if len(c.History) != maxHistory || c.History[maxHistory-1].Result != Failed || c.Counts.Updates != maxHistory+5 {
+		t.Errorf("got %d records and %+v", len(c.History), c.Counts)
+	}
+}

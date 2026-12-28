@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackdark-org/quadkeeper/internal/host"
 	"github.com/blackdark-org/quadkeeper/internal/hosttest"
 	"github.com/blackdark-org/quadkeeper/internal/notify"
 	"github.com/blackdark-org/quadkeeper/internal/reconcile"
@@ -72,6 +73,49 @@ func TestEveryChangeIsReportedOnce(t *testing.T) {
 	inbox.expect("web: suspended > ready")
 	w.must(w.try(repo{}, options{AllowEmpty: true}))
 	inbox.expect("web: ready > removed")
+}
+
+func TestServiceThatFailsLaterIsReported(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.host.Behaviours["sha256:app1"] = hosttest.Behaviour{Health: host.Healthy}
+	r := repo{"web/web.container": container("app:1", "HealthCmd=x"), "web/web-job.service": "[Service]\nType=oneshot\nExecStart=/bin/true\n"}
+	w.apply(r)
+	w.confirm(r)
+	inbox := w.subscribe()
+
+	w.host.Behaviours["sha256:app1"] = hosttest.Behaviour{Health: host.Unhealthy}
+	w.apply(r)
+	w.apply(r)
+	inbox.expect("web: ready > ready")
+	w.expectState("web", state.Ready, "")
+	if problems := w.status("web").Problems(); !slices.Equal(problems, []string{"web.service is unhealthy"}) {
+		t.Errorf("got %q", problems)
+	}
+	if !w.status("web").NeedsAttention() {
+		t.Error("it needs no attention")
+	}
+
+	w.host.Behaviours["sha256:app1"] = hosttest.Behaviour{Crashes: true}
+	w.must(w.host.Stop(t.Context(), "web.service"))
+	w.apply(r)
+	if problems := w.status("web").Problems(); !slices.Equal(problems, []string{"web.service failed (exit-code)"}) {
+		t.Errorf("got %q", problems)
+	}
+	inbox.expect("web: ready > ready")
+}
+
+func TestNextVersionThatFailsIsReportedAsWell(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r := repo{"web/web.container": container("app:1")}
+	w.apply(r)
+	w.confirm(r)
+	inbox := w.subscribe()
+	w.host.Behaviours["sha256:app2"] = hosttest.Behaviour{Crashes: true}
+	w.apply(repo{"web/web.container": container("app:2")})
+	w.apply(repo{"web/web.container": container("app:2", "Exec=other")})
+	inbox.expect("web: ready > rolled back", "web: rolled back > rolled back")
 }
 
 func TestUnsentChangesAreKept(t *testing.T) {
