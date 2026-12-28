@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -106,15 +107,22 @@ func (c *Component) addSecrets(secret func(key string) ([]byte, error)) string {
 	return ""
 }
 
-func (c Component) check() string {
-	if !validName.MatchString(c.Name) || strings.HasSuffix(c.Name, ".d") {
-		return "a component name may only contain letters, digits, dots, underscores and hyphens, and may not end in .d"
+// CheckName has to pass before anything uses the name of a component as the name of a directory.
+func CheckName(name string) error {
+	if !validName.MatchString(name) || strings.HasSuffix(name, ".d") {
+		return fmt.Errorf("%q is not a valid component name: it may only contain letters, digits, dots, underscores and hyphens, and may not end in .d", name)
 	}
+	return nil
+}
+
+func (c Component) check() string {
 	for _, f := range c.Files {
 		ext := path.Ext(f.Path)
 		kind := Classify(f.Path)
 		dir := path.Base(path.Dir(f.Path))
 		switch {
+		case !filepath.IsLocal(f.Path):
+			return f.Path + ": the path leads out of the component"
 		case slices.Contains(unsupportedTypes, ext) && !strings.HasSuffix(dir, ".d"):
 			return fmt.Sprintf("%s: %s files are not supported", f.Path, ext)
 		case (kind == Quadlet || kind == Plain) && strings.Contains(path.Base(f.Path), "@"):
