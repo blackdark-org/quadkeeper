@@ -43,8 +43,9 @@ The state is not stored. It follows from these saved facts, and the first matchi
 | Facts | State | The next run |
 |---|---|---|
 | suspended | Suspended | does nothing |
-| wanted is the failed version, and the last good version is installed and passed | Rolled back | does nothing |
+| wanted is the failed version, and the last good version, a different one, is installed and passed | Rolled back | does nothing |
 | wanted is the failed version, anything else is installed | Held | does nothing |
+| a run was interrupted while it changed the component | Pending | finishes the change |
 | wanted is installed and passed, and is the last good version | Ready | does nothing |
 | wanted is installed and passed, but is not the last good version | Unconfirmed | confirms or rejects it |
 | anything else | Pending | installs the wanted version |
@@ -325,7 +326,7 @@ Edited or deleted files are restored, and services that are not running are star
 ## Observability
 
 - `status` shows the state, the commit and the last error of each component, and which of its services do not work, as text or JSON.
-- `history` shows the last 20 results per component: installed, confirmed, failed, rolled back.
+- `history` shows the last 20 results per component: installed, confirmed, failed, rolled back, rollback failed.
 - The log is JSON when it goes to the journal, otherwise text. Every state change is one entry with the message `state changed`.
 
 **State changes.** At the end of a run, the state, the version and the failing services of each component are compared with what the last run reported. A difference is logged and sent as a notification, once. So a service that fails long after its confirmation is reported as well. Runs that end with an error are reported when that begins and when it is over; a repository that cannot be fetched counts after an hour.

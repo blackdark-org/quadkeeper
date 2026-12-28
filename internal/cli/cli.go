@@ -14,9 +14,11 @@ import (
 const usage = `quadkeeper keeps the Podman services of this user in line with a Git repository.
 
 Usage:
-  quadkeeper run [--allow-empty]        fetch the repository and update this user's components
-  quadkeeper validate [--repo <path>]   check a repository for all hosts, for example in CI
-  quadkeeper serve                      run permanently: at an interval, on webhooks, with metrics over HTTP
+  quadkeeper run [--repo <path>] [--host <name>] [--allow-empty]
+                                   fetch the repository and update this user's components
+  quadkeeper validate [--repo <path>]
+                                   check a repository for all hosts, for example in CI
+  quadkeeper serve                 run permanently: at an interval, on webhooks, with metrics over HTTP
   quadkeeper status [--json]
   quadkeeper history [<component>] [--json]
   quadkeeper retry <component>     try a failed version again
@@ -27,7 +29,8 @@ Usage:
 
 run and serve read their settings from /etc/quadkeeper/config.toml, or for other users than root from
 ~/.config/quadkeeper/config.toml. With run --repo <path>, a local repository is used instead and
-the settings are optional.
+the settings are optional. --host replaces the host name that is looked up in hosts.toml.
+--allow-empty permits a run that removes every component.
 retry, recreate, suspend and resume take effect with the next run.
 run and status exit with 1 when a component needs attention.
 `
