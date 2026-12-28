@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0](https://github.com/blackdark-org/quadkeeper/compare/v0.2.0...v0.3.0) (2026-12-28)
+
+
+### Features
+
+* add a Grafana dashboard and alert rules ([#34](https://github.com/blackdark-org/quadkeeper/issues/34)) (@BlackDark) ([839e922](https://github.com/blackdark-org/quadkeeper/commit/839e922e2712a698ed8537f20fd101b0e3b553c037cd93904a852f907fbced0d))
+* make notifications easier to read ([#33](https://github.com/blackdark-org/quadkeeper/issues/33)) (@BlackDark) ([032c60b](https://github.com/blackdark-org/quadkeeper/commit/032c60bbd1cc4f249acec3d20cc0a5495ebfe7a98508cf0bb4386dff02110e75))
+
+
+### Bug Fixes
+
+* let containers read config directories despite a strict umask ([#31](https://github.com/blackdark-org/quadkeeper/issues/31)) (@BlackDark) ([e9a4f34](https://github.com/blackdark-org/quadkeeper/commit/e9a4f34b1a44f66c7be6a5f83aa25c5e007a6ce440a6ab38576ca2cbc0888f21))
+
 ## [0.2.0](https://github.com/blackdark-org/quadkeeper/compare/v0.1.1...v0.2.0) (2026-12-28)
 
 
