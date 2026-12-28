@@ -83,6 +83,8 @@ A service restarts when its own unit or one of its secrets changes, or when a fi
 
 Services are started without waiting for systemd (`--no-block`), and quadkeeper polls their state. A blocking start of a `Notify=healthy` container returns only after systemd's own timeout. The check begins once the unit has a new `InvocationID`; until then, systemd and Podman still describe the old container. `timeout` starts when the old processes are gone, so a broken version that stops slowly does not use up the time of the rollback. systemd kills them after the unit's `TimeoutStopSec`; quadkeeper gives up after 10 minutes. The wait ends early when a unit fails. Units are reset before a start, because systemd refuses the sixth start of a unit within 10 seconds, and a crash loop followed by a rollback gets there quickly.
 
+A service that is crashing, or that belongs to a version that failed, is stopped before systemd reloads. Otherwise systemd applies the `RestartSec` of the new files to the restart it was already waiting for. It can then start the new version just before quadkeeper does, and that restart would count as a crash of the new version.
+
 ### Dependencies
 
 A component waits only while a component it depends on is down, meaning one of its services is not running or is unhealthy. The dependency's state does not matter: one that was rolled back is running, so it does not block. If the dependent needed the new version, its own health check fails and it is rolled back as well.

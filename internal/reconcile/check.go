@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
 	"github.com/blackdark-org/quadkeeper/internal/host"
+	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
 const (
@@ -54,7 +55,7 @@ func (p *run) start(ctx context.Context, units []component.Unit, affected map[st
 		switch s := c.before[name]; {
 		case affected[name]:
 			restart = append(restart, name)
-		case (s.Active == "inactive" || s.Active == "failed") && !s.Queued:
+		case s.Down():
 			start = append(start, name)
 		}
 	}
@@ -69,6 +70,39 @@ func (p *run) start(ctx context.Context, units []component.Unit, affected map[st
 		return err.Error(), nil
 	}
 	return p.wait(ctx, c)
+}
+
+// stopUnstable stops the affected units that systemd may be about to restart by itself. A reload gives a waiting restart
+// the RestartSec of the next version, so systemd could start that version before quadkeeper does, and its restart
+// counter would then speak against the next version. It returns why a unit did not stop.
+func (p *run) stopUnstable(ctx context.Context, installed *state.Installation, units []component.Unit, affected map[string]bool) (string, error) {
+	statuses, err := p.Systemd.Show(ctx, names(running(units))...)
+	if err != nil {
+		return "", err
+	}
+	unstable := filter(names(running(units)), func(name string) bool {
+		s := statuses[name]
+		isSteady := s.Active == "active" && installed != nil && installed.Passed && s.Restarts == installed.Restarts[name]
+		return affected[name] && !isSteady && !s.Down()
+	})
+	if err := p.Systemd.QueueStop(ctx, unstable...); err != nil {
+		return "", err
+	}
+	for begin := p.Now(); ; p.Sleep(pollInterval) {
+		if statuses, err = p.Systemd.Show(ctx, unstable...); err != nil {
+			return "", err
+		}
+		stopping := filter(unstable, func(name string) bool { return !statuses[name].Down() })
+		if len(stopping) == 0 {
+			return "", nil
+		}
+		if p.Now().Sub(begin) >= stopLimit {
+			return fmt.Sprintf("%s did not stop within %s", stopping[0], stopLimit), nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+	}
 }
 
 func (p *run) wait(ctx context.Context, c check) (string, error) {
@@ -115,7 +149,7 @@ func (p *run) wait(ctx context.Context, c check) (string, error) {
 // judge follows the table in docs/design.md, "Health".
 func (c check) judge(u component.Unit, s host.UnitStatus, health host.Health, now time.Time) (done bool, problem string) {
 	if c.isOld(u, s) {
-		if !s.Queued && (s.Active == "inactive" || s.Active == "failed") {
+		if s.Down() {
 			return false, "did not start (" + s.Result + ")"
 		}
 		return false, ""

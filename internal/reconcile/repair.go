@@ -32,7 +32,7 @@ func (p *run) repair(ctx context.Context) error {
 		}
 		var down []string
 		for _, u := range running(facts.Installed.Units) {
-			if s := statuses[u.Name]; (s.Active == "inactive" || s.Active == "failed") && !s.Queued {
+			if statuses[u.Name].Down() {
 				down = append(down, u.Name)
 			}
 		}

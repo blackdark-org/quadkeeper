@@ -18,9 +18,10 @@ import (
 
 type Systemd interface {
 	Reload(ctx context.Context) error
-	// Start and Restart return before the units have started.
+	// Start, Restart and QueueStop return before systemd is done.
 	Start(ctx context.Context, units ...string) error
 	Restart(ctx context.Context, units ...string) error
+	QueueStop(ctx context.Context, units ...string) error
 	Stop(ctx context.Context, units ...string) error
 	Enable(ctx context.Context, units ...string) error
 	Disable(ctx context.Context, units ...string) error

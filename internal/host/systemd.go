@@ -24,6 +24,11 @@ type UnitStatus struct {
 	File string
 }
 
+// Down is true for a unit that does not run and that systemd is not about to start.
+func (s UnitStatus) Down() bool {
+	return (s.Active == "inactive" || s.Active == "failed") && !s.Queued
+}
+
 func (s Systemd) systemctl(ctx context.Context, args ...string) (output, error) {
 	if !s.User.Root {
 		args = append([]string{args[0], "--user"}, args[1:]...)
@@ -54,6 +59,11 @@ func (s Systemd) Restart(ctx context.Context, units ...string) error {
 
 func (s Systemd) Stop(ctx context.Context, units ...string) error {
 	return s.units(ctx, []string{"stop"}, units)
+}
+
+// QueueStop returns before the units have stopped.
+func (s Systemd) QueueStop(ctx context.Context, units ...string) error {
+	return s.units(ctx, []string{"stop", "--no-block"}, units)
 }
 
 func (s Systemd) Enable(ctx context.Context, units ...string) error {

@@ -121,12 +121,17 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 	if err := p.writeFiles(saved); err != nil {
 		return err
 	}
+	reason, err := p.stopUnstable(ctx, facts.Installed, next.Units, affected)
+	if err != nil {
+		return err
+	}
 	if err := p.Systemd.Reload(ctx); err != nil {
 		return err
 	}
-	reason, err := p.start(ctx, next.Units, affected, facts.Settings, false)
-	if err != nil {
-		return err
+	if reason == "" {
+		if reason, err = p.start(ctx, next.Units, affected, facts.Settings, false); err != nil {
+			return err
+		}
 	}
 	if reason != "" {
 		return p.fail(ctx, name, reason)

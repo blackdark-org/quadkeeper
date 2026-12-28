@@ -71,6 +71,8 @@ type unit struct {
 	bootCrashes int
 	// stopped is when a queued restart is done with the old process.
 	stopped time.Time
+	// stops makes the queued job a stop instead of a restart.
+	stops bool
 	// recent are the starts that count towards systemd's start limit.
 	recent []time.Time
 }
@@ -157,21 +159,42 @@ func (h *Host) queue(names []string, restart bool) error {
 	}
 	for _, name := range names {
 		h.change("start " + name)
+		h.advance(name, h.unit(name))
 		if u := h.unit(name); u.Active != "active" || restart {
-			u.Queued = true
-			u.stopped = h.clock
-			if u.Active != "inactive" && u.Active != "failed" {
-				u.stopped = h.clock.Add(h.behaviour(u).StopTakes)
-			}
+			h.enqueue(u, false)
 		}
 	}
 	return nil
 }
 
+func (h *Host) QueueStop(_ context.Context, names ...string) error {
+	for _, name := range names {
+		h.change("stop " + name)
+		u := h.unit(name)
+		h.advance(name, u)
+		h.enqueue(u, true)
+	}
+	return nil
+}
+
+func (h *Host) enqueue(u *unit, stops bool) {
+	u.Queued, u.stops = true, stops
+	switch {
+	case u.Active == "active" || u.Sub == "start":
+		u.stopped = h.clock.Add(h.behaviour(u).StopTakes)
+	case u.Active != "deactivating":
+		u.stopped = h.clock
+	}
+}
+
+// changeTakes is how long each command to systemd or Podman takes, so that things happen between two of them.
+const changeTakes = 20 * time.Millisecond
+
 func (h *Host) change(name string) {
 	if h.BeforeChange != nil {
 		h.BeforeChange(name)
 	}
+	h.Sleep(changeTakes)
 }
 
 // systemd refuses more than this many starts within this time, unless the unit is reset.
@@ -197,10 +220,12 @@ func (h *Host) launch(name string, u *unit, at time.Time) {
 	}
 }
 
-func (h *Host) behaviour(u *unit) Behaviour {
+func (h *Host) behaviour(u *unit) Behaviour { return h.behaviourOf(u.running) }
+
+func (h *Host) behaviourOf(text string) Behaviour {
 	var found []Behaviour
 	for key, b := range h.Behaviours {
-		if strings.Contains(u.running, key) {
+		if strings.Contains(text, key) {
 			found = append(found, b)
 		}
 	}
@@ -210,7 +235,7 @@ func (h *Host) behaviour(u *unit) Behaviour {
 	case 1:
 		return found[0]
 	default:
-		panic("hosttest: several behaviours match\n" + u.running)
+		panic("hosttest: several behaviours match\n" + text)
 	}
 }
 
@@ -221,11 +246,17 @@ func (h *Host) advance(name string, u *unit) {
 			u.Active, u.Sub = "deactivating", "stop-sigterm"
 			return
 		}
+		if u.stops {
+			h.stop(u)
+			return
+		}
 		u.Queued, u.Restarts = false, 0
 		h.launch(name, u, h.clock)
 	}
-	b := h.behaviour(u)
 	for {
+		b := h.behaviour(u)
+		// systemd takes the delay from the unit file that it loaded last, also for a restart that is already waiting.
+		restartAt := u.since.Add(max(h.behaviourOf(u.text).RestartDelay, time.Millisecond))
 		isRunning := u.Active == "active" || u.Sub == "start"
 		crashes, after := b.Crashes, b.CrashesAfter
 		if u.bootCrashes > 0 {
@@ -238,9 +269,8 @@ func (h *Host) advance(name string, u *unit) {
 			if !b.Restarts || b.RestartLimit > 0 && u.Restarts >= b.RestartLimit {
 				u.Active, u.Sub = "failed", "failed"
 			}
-		case u.Sub == "auto-restart" && !h.clock.Before(u.since.Add(max(b.RestartDelay, time.Millisecond))):
-			at := u.since.Add(max(b.RestartDelay, time.Millisecond))
-			h.launch(name, u, at)
+		case u.Sub == "auto-restart" && !h.clock.Before(restartAt):
+			h.launch(name, u, restartAt)
 			if u.Active == "failed" {
 				return
 			}
@@ -284,15 +314,18 @@ func (h *Host) Reboot() {
 // Stop leaves containers in the state failed, as systemd does for a process that ends with an error on SIGTERM.
 func (h *Host) Stop(_ context.Context, names ...string) error {
 	for _, name := range names {
-		u := h.unit(name)
 		h.change("stop " + name)
-		wasRunning := u.Active == "active"
-		u.Active, u.Sub, u.Queued = "inactive", "dead", false
-		if wasRunning && strings.Contains(u.running, "[Container]") {
-			u.Active, u.Sub, u.Result = "failed", "failed", "exit-code"
-		}
+		h.stop(h.unit(name))
 	}
 	return nil
+}
+
+func (h *Host) stop(u *unit) {
+	wasRunning := u.Active == "active" || u.Active == "deactivating"
+	u.Active, u.Sub, u.Queued = "inactive", "dead", false
+	if wasRunning && strings.Contains(u.running, "[Container]") {
+		u.Active, u.Sub, u.Result = "failed", "failed", "exit-code"
+	}
 }
 
 func (h *Host) Enable(_ context.Context, names ...string) error {

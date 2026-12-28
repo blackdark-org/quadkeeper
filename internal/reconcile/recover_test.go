@@ -215,6 +215,38 @@ func TestStartLimitDoesNotStopUpdates(t *testing.T) {
 	}
 }
 
+// A reload gives a crashed service the RestartSec of the next version, so systemd may start it before quadkeeper does.
+func TestAutomaticRestartDuringAChangeIsNotBlamedOnTheNextVersion(t *testing.T) {
+	t.Parallel()
+	for _, crashDelay := range []time.Duration{50 * time.Millisecond, 10 * time.Second} {
+		t.Run(crashDelay.String(), func(t *testing.T) {
+			t.Parallel()
+			for delay := time.Duration(0); delay < 400*time.Millisecond; delay += 10 * time.Millisecond {
+				loop := hosttest.Behaviour{Crashes: true, CrashesAfter: 30 * time.Millisecond, Restarts: true, RestartDelay: crashDelay}
+				good := hosttest.Behaviour{RestartDelay: delay}
+
+				w := confirmed(t, loop)
+				w.host.Behaviours["sha256:app1"] = good
+				w.apply(v2)
+				if got := w.status("web"); got.State != state.RolledBack {
+					t.Errorf("rollback, delay %s: %s %s", delay, got.State, got.Reason)
+				}
+
+				w = confirmed(t, good)
+				w.host.Behaviours["sha256:app1"] = loop
+				w.must(w.host.Restart(t.Context(), "web.service"))
+				_, err := w.host.Show(t.Context(), "web.service")
+				w.must(err)
+				w.host.Sleep(50 * time.Millisecond)
+				w.apply(v2)
+				if got := w.status("web"); got.State != state.Unconfirmed {
+					t.Errorf("update, delay %s: %s %s", delay, got.State, got.Reason)
+				}
+			}
+		})
+	}
+}
+
 func TestFailedVersionThatStopsSlowlyIsStillRolledBack(t *testing.T) {
 	t.Parallel()
 	w := confirmed(t, hosttest.Behaviour{Health: host.Unhealthy, NotifyHealthy: true, StopTakes: 45 * time.Second})
