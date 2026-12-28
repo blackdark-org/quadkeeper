@@ -113,6 +113,21 @@ func TestUsesNetworkThatOthersInstalled(t *testing.T) {
 	w.expectFile(network, "[Network]\n")
 }
 
+func TestUnitMayStartAScriptThatIsInstalledWithIt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.host.MissingPrograms = w.host.Paths.Quadlet
+	service := func(program string) string { return "[Service]\nExecStart=" + w.quadletFile(program) + "\n" }
+	w.apply(repo{
+		"job/job.service": service("job/run.sh"), "job/run.sh": "#!/bin/sh\n",
+		"typo/typo.service": service("typo/rum.sh"), "typo/run.sh": "#!/bin/sh\n",
+		"text/text.service": service("text/run"), "text/run": "#!/bin/sh\n",
+	})
+	w.expectState("job", state.Unconfirmed, "")
+	w.expectState("typo", state.Pending, "typo/rum.sh is not executable")
+	w.expectState("text", state.Pending, "text/run is not executable")
+}
+
 func TestMaskedUnitIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

@@ -81,7 +81,7 @@ func (w *world) try(r repo, options reconcile.Options) error {
 	files := map[string][]component.File{}
 	for p, content := range r {
 		name, rest, _ := strings.Cut(p, "/")
-		files[name] = append(files[name], component.File{Path: rest, Data: []byte(content)})
+		files[name] = append(files[name], component.File{Path: rest, Data: []byte(content), Exec: strings.HasSuffix(rest, ".sh")})
 	}
 	snapshot := reconcile.Snapshot{Commit: "c0ffee"}
 	for name, f := range files {
