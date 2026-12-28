@@ -25,7 +25,8 @@ wait "$compile"
 cp -R internal/render/testdata "$bin/testdata"
 chmod -R a+rX "$bin"
 
-docker run --detach --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp quadkeeper-e2e >/dev/null
+# Without a limit some machines do not offer the pids controller to the container, and Podman needs it.
+docker run --detach --name "$name" --pids-limit 20000 --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp quadkeeper-e2e >/dev/null
 docker cp --quiet "$bin/." "$name:/usr/local/bin/"
 
 wait_for_boot() {
