@@ -6,7 +6,7 @@ Checked on 2026-12-27 by reading code and documentation. We did not run these to
 
 | Tool | Input | Rootless | Rolls back when an update is unhealthy | Unit of rollback |
 |---|---|---|---|---|
-| **quadkeeper** (planned) | Quadlet and systemd files, optional templates | yes | yes | component |
+| **quadkeeper** | Quadlet and systemd files, optional templates | yes | yes | component |
 | [Materia](https://github.com/stryan/materia) | Quadlet and systemd files, templates | yes | when a service fails or ends in the wrong state | source revision |
 | [podcd](https://github.com/podcd/podcd) | Kubernetes Pod manifests | yes | only when the start fails | application |
 | [FetchIt](https://github.com/containers/fetchit) | Quadlet, kube, raw, systemd, Ansible | yes | on apply errors, opt-in; does not check application health | Git target |
@@ -78,4 +78,4 @@ The model for how this should feel: Git is the truth, drift is corrected, object
 - You run Kubernetes, or want to: use Flux or Argo CD.
 - You use Docker Compose: use doco-cd.
 - You want one server that controls many hosts: quadkeeper has none.
-- You need something today: quadkeeper is not finished. Materia works now.
+- You want something with many users behind it: quadkeeper is new.

@@ -1,6 +1,6 @@
 # Design
 
-Status: accepted 2026-12-28. The [prototype](#prototype) is being built and can still change this.
+Status: accepted 2026-12-28.
 
 quadkeeper keeps the Podman services on a Linux host in line with a Git repository. It installs Quadlet files and systemd units, checks that updated services are healthy, and puts the last good version back when they are not. Terms are defined in [GLOSSARY.md](../GLOSSARY.md). How this differs from existing tools: [comparison.md](comparison.md).
 
@@ -344,11 +344,9 @@ Edited or deleted files are restored, and services that are not running are star
 
 Alert on an old `last_run_timestamp_seconds` as well: a quadkeeper that no longer runs cannot report that itself.
 
-## Prototype
+## Failure cases
 
-The prototype decides whether the project goes ahead. It contains the recovery logic only: a local Git repository, health checks, rollback, saved state, manual changes, `suspend` and `status`. Every component in `components/` is installed; there is no `hosts.toml`. Files are plain, and `component.toml` supports `on_failure` and `[health]`. Templates, SOPS, dependencies, Apprise and metrics come after it.
-
-It must pass these cases rootless and as root, in a systemd container with Podman:
+These cases work, rootless and as root:
 
 1. The image cannot be downloaded: the old version keeps running.
 2. The new version crashes immediately: rolled back in the same run. Also with `Restart=always` and a restart delay longer or much shorter than `settle`.
@@ -364,10 +362,8 @@ It must pass these cases rootless and as root, in a systemd container with Podma
 12. Files are edited and services stopped by hand, in each state: files return to the installed version and stopped services run again; held and suspended components are left alone. An unconfirmed version with a stopped service is rolled back.
 13. The tag of the last good image points to another image: a rollback and a restart both run the old one.
 
-Most of these cases run as unit tests against a simulated host. The end-to-end tests in the container check that systemd and Podman behave like the simulation.
+They run as unit tests against a simulated host. The end-to-end tests in a container with systemd and Podman check that both behave like the simulation.
+
+A case that needs a seventh state or a special exception is a reason to stop and reconsider the design.
 
 A separate benchmark checks 50 services without changes in under 2 seconds on a developer machine. It is not a CI test, because shared CI machines vary too much.
-
-Stop and reconsider when a case needs a seventh state or a special exception.
-
-The container does not cover everything. Before the first real use, the same cases run once on a machine with the target operating system.
