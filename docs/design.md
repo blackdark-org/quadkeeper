@@ -6,7 +6,7 @@ quadkeeper keeps the Podman services on a Linux host in line with a Git reposito
 
 ## Scope
 
-In scope: `.container`, `.pod`, `.network`, `.volume` and `.image` files, plain systemd units such as timers and one-shot services, and the config files they use. Rootless and root. `.build` and `.kube` files are an [open question](#open-questions); until it is answered, a component that contains one is invalid.
+In scope: `.container`, `.pod`, `.network`, `.volume` and `.image` files, plain systemd units such as timers and one-shot services, and the config files they use. Rootless and root.
 
 Out of scope:
 
@@ -15,6 +15,7 @@ Out of scope:
 - a job scheduler; systemd timers do that
 - host setup such as users, mounts, sysctls and firewall
 - undoing changes to data
+- `.build` and `.kube` files, for now: a component that contains one is invalid. Images are built in CI. Reasons and other optional features: [#12](https://github.com/blackdark-org/quadkeeper/issues/12)
 - systemd template units (`foo@.service`)
 
 ## Component states
@@ -292,4 +293,3 @@ The container does not cover everything. Before the first real use, the same cas
 
 - **Changed networks and volumes.** Podman must recreate a network to change it, which stops every container on it, across components. The same goes for a volume. Until decided, a component with a changed `.network` or `.volume` file is pending and keeps running as it is.
 - **Image cleanup.** How to protect last good images from `podman image prune --all`. Without protection, a rollback after a cleanup needs the registry.
-- **`.build` and `.kube` files.** A failed rebuild stops the containers that use the image, before quadkeeper can react (tested with Podman 5.8.11). A local image also has no registry to come back from. Supporting `.build` means building the image before anything stops and keeping the old one.
