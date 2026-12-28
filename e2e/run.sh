@@ -23,6 +23,7 @@ docker build --quiet --tag quadkeeper-e2e e2e >/dev/null
 wait "$build"
 wait "$compile"
 cp -R internal/render/testdata "$bin/testdata"
+cp -R packaging/systemd "$bin/systemd"
 chmod -R a+rX "$bin"
 
 # Without a limit some machines do not offer the pids controller to the container, and Podman needs it.

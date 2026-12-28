@@ -106,8 +106,11 @@ func (p *run) checkFiles(ctx context.Context, c, installed component.Component) 
 	return file + " already exists and was not installed by quadkeeper", nil
 }
 
-// conflict finds a name that c and another component, or two files of c, both use.
+// conflict finds what does not fit together: names that are used twice, and dependencies that cannot work.
 func conflict(c component.Component, all []component.Component) string {
+	if reason := c.CheckDependencies(all); reason != "" {
+		return reason
+	}
 	claims := component.Claims(c.Paths())
 	slices.Sort(claims)
 	for i := 1; i < len(claims); i++ {

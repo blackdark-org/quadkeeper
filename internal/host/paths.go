@@ -13,6 +13,8 @@ type Paths struct {
 	Units   string
 	State   string
 	Runtime string
+	// Settings is the settings file.
+	Settings string
 }
 
 type User struct {
@@ -32,6 +34,8 @@ func Current() (User, Paths, error) {
 			Units:   "/etc/systemd/system",
 			State:   "/var/lib/quadkeeper",
 			Runtime: "/run/quadkeeper",
+
+			Settings: "/etc/quadkeeper/config.toml",
 		}, nil
 	}
 	runtime := os.Getenv("XDG_RUNTIME_DIR")
@@ -50,5 +54,7 @@ func Current() (User, Paths, error) {
 		Units:   filepath.Join(u.HomeDir, ".config/systemd/user"),
 		State:   filepath.Join(u.HomeDir, ".local/state/quadkeeper"),
 		Runtime: filepath.Join(runtime, "quadkeeper"),
+
+		Settings: filepath.Join(u.HomeDir, ".config/quadkeeper/config.toml"),
 	}, nil
 }

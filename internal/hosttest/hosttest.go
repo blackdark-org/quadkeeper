@@ -168,14 +168,31 @@ func (h *Host) queue(names []string, restart bool) error {
 		h.change("start " + name)
 		h.advance(name, h.unit(name))
 		if u := h.unit(name); u.Active != "active" || restart {
+			for _, other := range h.requiredBy(name) {
+				h.enqueue(h.unit(other), false)
+			}
 			h.enqueue(u, false)
 		}
 	}
 	return nil
 }
 
+// requiredBy returns the units that run and that systemd stops or restarts together with name.
+func (h *Host) requiredBy(name string) []string {
+	var found []string
+	for other, u := range h.units {
+		if (u.Active == "active" || u.Active == "activating") && strings.Contains(u.running, "Requires="+name+"\n") {
+			found = append(append(found, other), h.requiredBy(other)...)
+		}
+	}
+	return found
+}
+
 func (h *Host) QueueStop(_ context.Context, names ...string) error {
 	for _, name := range names {
+		for _, other := range h.requiredBy(name) {
+			h.enqueue(h.unit(other), true)
+		}
 		h.change("stop " + name)
 		u := h.unit(name)
 		h.advance(name, u)
@@ -322,6 +339,9 @@ func (h *Host) Reboot() {
 func (h *Host) Stop(_ context.Context, names ...string) error {
 	for _, name := range names {
 		h.change("stop " + name)
+		for _, other := range h.requiredBy(name) {
+			h.stop(h.unit(other))
+		}
 		h.stop(h.unit(name))
 	}
 	return nil

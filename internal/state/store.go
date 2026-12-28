@@ -20,8 +20,10 @@ type State struct {
 	Schema int    `json:"schema"`
 	User   string `json:"user"`
 	// VersionKey keys the version hashes, see component.Version.
-	VersionKey []byte                `json:"version_key"`
-	Commit     string                `json:"commit,omitempty"`
+	VersionKey []byte `json:"version_key"`
+	Commit     string `json:"commit,omitempty"`
+	// FetchError is why Commit may not be the newest one.
+	FetchError string                `json:"fetch_error,omitempty"`
 	LastRun    time.Time             `json:"last_run,omitzero"`
 	Components map[string]*Component `json:"components"`
 }

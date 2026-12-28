@@ -60,7 +60,7 @@ The state is not stored. It follows from these saved facts, and the first matchi
 
 A timer, a webhook or a person starts a run. A lock keeps a second run of the same instance out.
 
-1. Fetch the repository. If that fails, work with the last fetched commit.
+1. Fetch the newest commit of the branch. If that fails, work with the last fetched one and report it.
 2. Finish what an interrupted run left behind (see [Interruptions](#interruptions)).
 3. Render all components for this host and user, then [validate](#validation) them. An invalid component becomes pending and keeps running as it is.
 4. Remove the components that are gone from Git.
@@ -88,6 +88,8 @@ A service that is crashing, or that belongs to a version that failed, is stopped
 ### Dependencies
 
 A component waits only while a component it depends on is down, meaning one of its services is not running or is unhealthy. The dependency's state does not matter: one that was rolled back is running, so it does not block. If the dependent needed the new version, its own health check fails and it is rolled back as well.
+
+`depends_on` also decides the order of all other steps, for example of starting services again. A dependency on a component that the user does not have, or a cycle, makes the components concerned pending.
 
 ### Validation
 
@@ -236,6 +238,27 @@ One instance per user, root included. All instances of a host read the same repo
 | Lock, staging, reboot marker | `/run/quadkeeper/` | `$XDG_RUNTIME_DIR/quadkeeper/` |
 
 Quadlet files can refer to config files of their component with a relative path such as `./app.conf`; plain systemd units need the absolute path. Rootless instances need lingering turned on for the user.
+
+### Settings of an instance
+
+```toml
+repository = "ssh://git@git.example.org/me/services.git"   # or https://
+branch = "main"
+host = "server1"                                           # default: the host name
+
+[git]
+ssh_key_file = "/etc/quadkeeper/id_ed25519"                # for SSH
+known_hosts_file = "/etc/quadkeeper/known_hosts"           # default: that of the user
+username = "me"                                            # for HTTPS
+password_file = "/etc/quadkeeper/git-token"
+
+[sops]
+age_key_file = "/etc/quadkeeper/age.key"
+```
+
+Credentials are only read from files. An address that contains a password is refused, because it would appear in error messages.
+
+The local clone holds only the newest commit of the branch. It is replaced by a new one when it is damaged, when the address changes, and after 50 fetches, because each of them adds a file. The old clone stays until the new one is complete.
 
 ### Commands
 
