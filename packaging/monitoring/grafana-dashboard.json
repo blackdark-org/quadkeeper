@@ -2,10 +2,7 @@
   "uid": "quadkeeper",
   "title": "quadkeeper",
   "description": "The components and runs of quadkeeper, https://github.com/blackdark-org/quadkeeper",
-  "tags": [
-    "quadkeeper",
-    "podman"
-  ],
+  "tags": ["quadkeeper", "podman"],
   "editable": true,
   "graphTooltip": 1,
   "schemaVersion": 41,
@@ -50,12 +47,8 @@
         "includeAll": true,
         "allValue": ".*",
         "current": {
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
+          "text": ["All"],
+          "value": ["$__all"]
         },
         "options": []
       },
@@ -78,12 +71,8 @@
         "includeAll": true,
         "allValue": ".*",
         "current": {
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
+          "text": ["All"],
+          "value": ["$__all"]
         },
         "options": []
       }
@@ -146,9 +135,7 @@
         "textMode": "value",
         "wideLayout": true,
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         }
@@ -210,9 +197,7 @@
         "textMode": "value",
         "wideLayout": true,
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         }
@@ -280,9 +265,7 @@
         "textMode": "value",
         "wideLayout": true,
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         }
@@ -348,9 +331,7 @@
         "textMode": "value",
         "wideLayout": true,
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         }
@@ -416,9 +397,7 @@
         "textMode": "value",
         "wideLayout": true,
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         }
@@ -480,9 +459,7 @@
         "textMode": "value",
         "wideLayout": true,
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "fields": "",
           "values": false
         }
