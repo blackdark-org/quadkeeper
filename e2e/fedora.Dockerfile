@@ -7,6 +7,8 @@ RUN useradd -u 1001 home \
  && install -d -o home -g home /home/home/.local /home/home/.local/share /home/home/.local/share/containers \
  && chmod u+s /usr/bin/newuidmap /usr/bin/newgidmap
 RUN systemctl mask systemd-resolved systemd-networkd systemd-logind-varlink.socket getty.target console-getty.service
+COPY booted.service /etc/systemd/system/
+RUN systemctl enable booted.service
 VOLUME ["/var/lib/containers", "/home/home/.local/share/containers"]
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

@@ -1,0 +1,9 @@
+[Unit]
+After=user@1001.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/touch /var/lib/booted
+
+[Install]
+WantedBy=multi-user.target

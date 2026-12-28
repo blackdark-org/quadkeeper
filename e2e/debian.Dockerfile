@@ -9,6 +9,8 @@ RUN useradd -m -u 1001 -s /bin/bash home \
 RUN echo 'z /dev/net/tun 0666 - - -' >/etc/tmpfiles.d/tun.conf \
  && systemctl add-wants multi-user.target network-online.target
 RUN systemctl mask systemd-logind-varlink.socket getty.target console-getty.service
+COPY booted.service /etc/systemd/system/
+RUN systemctl enable booted.service
 VOLUME ["/var/lib/containers", "/home/home/.local/share/containers"]
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
