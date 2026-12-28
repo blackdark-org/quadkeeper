@@ -214,31 +214,3 @@ func references(words []string, file, dir string) bool {
 func contains(dirOrFile, file string) bool {
 	return dirOrFile == "." || dirOrFile == file || strings.HasPrefix(file, dirOrFile+"/")
 }
-
-// FixedResourceChanged names a network or volume that differs from old. Podman cannot change one in place.
-func (c Component) FixedResourceChanged(old Component) string {
-	for _, f := range c.Files {
-		if ext := path.Ext(f.Path); ext != ".network" && ext != ".volume" || Classify(f.Path) != Quadlet {
-			continue
-		}
-		if _, existed := old.File(f.Path); !existed {
-			continue
-		}
-		if !slices.EqualFunc(c.withDropIns(f.Path), old.withDropIns(f.Path), func(a, b File) bool {
-			return a.Path == b.Path && string(a.Data) == string(b.Data)
-		}) {
-			return f.Path
-		}
-	}
-	return ""
-}
-
-func (c Component) withDropIns(source string) []File {
-	var files []File
-	for _, f := range c.Files {
-		if f.Path == source || path.Dir(f.Path) == source+".d" {
-			files = append(files, f)
-		}
-	}
-	return files
-}

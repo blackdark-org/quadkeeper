@@ -19,6 +19,17 @@ func (r *Runner) Retry(ctx context.Context, name string) error {
 	})
 }
 
+// Recreate allows the next run to replace the networks that the pending version changes.
+func (r *Runner) Recreate(ctx context.Context, name string) error {
+	return r.change(ctx, name, func(facts *state.Component) error {
+		if s := facts.Status(); s != state.Pending {
+			return fmt.Errorf("component %s is %s; only a pending component has a network to recreate", name, s)
+		}
+		facts.Recreate = true
+		return nil
+	})
+}
+
 // Suspend makes runs leave the component alone until Resume.
 func (r *Runner) Suspend(ctx context.Context, name string) error {
 	return r.change(ctx, name, func(facts *state.Component) error {

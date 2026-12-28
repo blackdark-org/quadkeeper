@@ -163,6 +163,17 @@ func (i *instance) property(unit, property string) string {
 	return i.command("systemctl", i.user("show", "--value", "--property="+property, unit)...)
 }
 
+func (i *instance) mustBeActive(unit string) {
+	i.Helper()
+	for range 25 {
+		if i.property(unit, "ActiveState") == "active" {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	i.Errorf("%s is %s", unit, i.property(unit, "ActiveState"))
+}
+
 func (i *instance) expect(what, got, want string) {
 	i.Helper()
 	if got != want {

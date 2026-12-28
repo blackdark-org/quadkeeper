@@ -23,9 +23,11 @@ type State struct {
 	VersionKey []byte `json:"version_key"`
 	Commit     string `json:"commit,omitempty"`
 	// FetchError is why Commit may not be the newest one.
-	FetchError string                `json:"fetch_error,omitempty"`
-	LastRun    time.Time             `json:"last_run,omitzero"`
-	Components map[string]*Component `json:"components"`
+	FetchError string    `json:"fetch_error,omitempty"`
+	LastRun    time.Time `json:"last_run,omitzero"`
+	// KeepsImages is set while there may be containers that keep images from being pruned.
+	KeepsImages bool                  `json:"keeps_images,omitempty"`
+	Components  map[string]*Component `json:"components"`
 }
 
 // Store keeps the state file and a full copy of every version that is still needed.

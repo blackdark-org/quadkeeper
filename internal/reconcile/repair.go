@@ -91,7 +91,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 	touched := slices.DeleteFunc(slices.Clone(facts.Installed.Units), func(u component.Unit) bool {
 		return !affected[u.Name] && !slices.Contains(down, u.Name)
 	})
-	reason, err := p.start(ctx, touched, affected, facts.Settings, false)
+	reason, err := p.start(ctx, launch{units: touched, affected: affected, settings: facts.Settings})
 	if err != nil {
 		return err
 	}

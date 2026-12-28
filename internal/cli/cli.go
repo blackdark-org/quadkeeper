@@ -27,12 +27,13 @@ Usage:
   quadkeeper validate [--repo <path>]   check a repository for all hosts, for example in CI
   quadkeeper status [--json]
   quadkeeper retry <component>     try a failed version again
+  quadkeeper recreate <component>  replace a changed network, which restarts everything on it
   quadkeeper suspend <component>   leave a component alone
   quadkeeper resume <component>    undo suspend
 
 run reads its settings from /etc/quadkeeper/config.toml, or for other users than root from
 ~/.config/quadkeeper/config.toml. With --repo <path> it uses a local repository instead and needs no settings.
-retry, suspend and resume take effect with the next run.
+retry, recreate, suspend and resume take effect with the next run.
 run and status exit with 1 when a component needs attention.
 `
 
@@ -57,6 +58,8 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return statusCommand(ctx, args[1:], stdout, stderr)
 	case "retry":
 		return changeCommand(ctx, args, stderr, (*reconcile.Runner).Retry)
+	case "recreate":
+		return changeCommand(ctx, args, stderr, (*reconcile.Runner).Recreate)
 	case "suspend":
 		return changeCommand(ctx, args, stderr, (*reconcile.Runner).Suspend)
 	case "resume":

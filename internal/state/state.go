@@ -49,6 +49,10 @@ type Component struct {
 	Changing   *Installation `json:"changing,omitempty"`
 	Removing   bool          `json:"removing,omitempty"`
 	Restarting []string      `json:"restarting,omitempty"`
+	// Displaced are units of other components that ran before this change and may be stopped by it.
+	Displaced []string `json:"displaced,omitempty"`
+	// Recreate is set when someone allowed this update to replace networks.
+	Recreate bool `json:"recreate,omitempty"`
 	// Reason is why the wanted version is pending.
 	Reason string `json:"reason,omitempty"`
 }

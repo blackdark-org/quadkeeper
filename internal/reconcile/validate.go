@@ -80,8 +80,8 @@ func (p *run) checkFiles(ctx context.Context, c, installed component.Component) 
 	if c.Problem != "" {
 		return c.Problem, nil
 	}
-	if file := c.FixedResourceChanged(installed); file != "" {
-		return file + " changed; Podman would have to recreate it, which is not supported yet", nil
+	if reason, err := p.checkResources(ctx, c, installed); reason != "" || err != nil {
+		return reason, err
 	}
 	if reason := conflict(c, p.wanted); reason != "" {
 		return reason, nil
