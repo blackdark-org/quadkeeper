@@ -36,6 +36,15 @@ type Podman interface {
 	Secrets(ctx context.Context) (map[string]host.Secret, error)
 	SaveSecret(ctx context.Context, name string, secret host.Secret, value []byte) error
 	DeleteSecret(ctx context.Context, name string) error
+	// ResourceExists looks for a network or else for a volume.
+	ResourceExists(ctx context.Context, isNetwork bool, name string) (bool, error)
+	// NetworkUsers returns the units whose containers are on a network, or the names of containers without a unit.
+	NetworkUsers(ctx context.Context, name string) ([]string, error)
+	DeleteNetwork(ctx context.Context, name string) error
+	// KeepImage protects an image from being pruned until ReleaseImage. KeptImages returns the protected ones.
+	KeepImage(ctx context.Context, image string) error
+	ReleaseImage(ctx context.Context, image string) error
+	KeptImages(ctx context.Context) (map[string]bool, error)
 }
 
 type Quadlet interface {
@@ -123,6 +132,9 @@ func (r *Runner) Run(ctx context.Context, source Source, options Options) error 
 		if err := step(ctx); err != nil {
 			return err
 		}
+	}
+	if err := p.keepImages(ctx, ""); err != nil {
+		return err
 	}
 	for name, facts := range st.Components {
 		if err := store.Clean(name, facts); err != nil {

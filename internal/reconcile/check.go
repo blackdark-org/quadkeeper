@@ -31,13 +31,24 @@ type check struct {
 	upSince map[string]time.Time
 }
 
+// launch says what start has to do.
+type launch struct {
+	units    []component.Unit
+	affected map[string]bool
+	settings component.Settings
+	// afterBoot accepts restarts, see check.
+	afterBoot bool
+	// others are units of other components that are started if they do not run, but not checked.
+	others []string
+}
+
 // start restarts the affected units, starts those that do not run, and checks all of them.
 // It returns why the check failed, if it did.
-func (p *run) start(ctx context.Context, units []component.Unit, affected map[string]bool, settings component.Settings, afterBoot bool) (string, error) {
+func (p *run) start(ctx context.Context, l launch) (string, error) {
 	var enable, restart, start []string
-	c := check{settle: settings.Settle, timeout: settings.Timeout, afterBoot: afterBoot, upSince: map[string]time.Time{}}
-	for _, u := range units {
-		if u.Enable && affected[u.Name] {
+	c := check{settle: l.settings.Settle, timeout: l.settings.Timeout, afterBoot: l.afterBoot, upSince: map[string]time.Time{}}
+	for _, u := range l.units {
+		if u.Enable && l.affected[u.Name] {
 			enable = append(enable, u.Name)
 		}
 		if u.Run {
@@ -53,7 +64,7 @@ func (p *run) start(ctx context.Context, units []component.Unit, affected map[st
 	}
 	for _, name := range names(c.units) {
 		switch s := c.before[name]; {
-		case affected[name]:
+		case l.affected[name]:
 			restart = append(restart, name)
 		case s.Down():
 			start = append(start, name)
@@ -69,7 +80,22 @@ func (p *run) start(ctx context.Context, units []component.Unit, affected map[st
 	if err := p.Systemd.Start(ctx, start...); err != nil {
 		return err.Error(), nil
 	}
+	if err := p.startOthers(ctx, l.others); err != nil {
+		return "", err
+	}
 	return p.wait(ctx, c)
+}
+
+func (p *run) startOthers(ctx context.Context, units []string) error {
+	statuses, err := p.Systemd.Show(ctx, units...)
+	if err != nil {
+		return err
+	}
+	down := filter(units, func(name string) bool { return statuses[name].Down() })
+	if err := p.resetFailed(ctx, down); err != nil {
+		return err
+	}
+	return p.Systemd.Start(ctx, down...)
 }
 
 // stopUnstable stops the affected units that systemd may be about to restart by itself. A reload gives a waiting restart

@@ -258,6 +258,77 @@ func TestServiceThatFailsIsHeld(t *testing.T) {
 	i.expectContains("app", i.status("app"), "held: ")
 }
 
+func TestChangedNetwork(t *testing.T) {
+	i := newInstance(t)
+	prefix := "10.98." // both modes run at the same time on one machine
+	if !isRoot {
+		prefix = "10.97."
+	}
+	registry, _ := startRegistry(t)
+	files := map[string]string{
+		"net/component.toml":      quick,
+		"net/e2e.image":           image(registry),
+		"net/e2e-shared.network":  "[Network]\nSubnet=" + prefix + "1.0/24\n",
+		"net/e2e-proxy.container": container + "Network=e2e-shared.network\n",
+		"web/component.toml":      quick,
+		"web/e2e-web.container":   container + "Network=e2e-shared.network\n",
+	}
+	subnet := func() string {
+		return i.command("podman", "network", "inspect", "systemd-e2e-shared", "--format={{range .Subnets}}{{.Subnet}}{{end}}")
+	}
+	i.commit(files)
+	i.waitFor("net", "ready")
+	i.waitFor("web", "ready")
+
+	files["net/e2e-shared.network"] = "[Network]\nSubnet=" + prefix + "2.0/24\n"
+	i.commit(files)
+	i.run()
+	i.expectContains("without permission", i.status("net"), "pending: e2e-shared.network changed")
+	i.expect("network without permission", subnet(), prefix+"1.0/24")
+
+	i.command("podman", "run", "--detach", "--name=e2e-guest", "--network=systemd-e2e-shared", "--stop-timeout=0", registry+"/app:1", "sleep", "100")
+	t.Cleanup(func() { i.command("podman", "rm", "--force", "--time=0", "e2e-guest") })
+	i.command("quadkeeper", "recreate", "net")
+	i.run()
+	i.expectContains("with a guest", i.status("net"), "container e2e-guest uses the network")
+	i.command("podman", "rm", "--force", "--time=0", "e2e-guest")
+
+	i.mustRun()
+	i.expect("net", i.status("net"), "unconfirmed: ")
+	i.expect("network", subnet(), prefix+"2.0/24")
+	i.expect("service of another component", i.property("e2e-web.service", "ActiveState"), "active")
+
+	// A gateway outside the subnet makes Podman refuse the network, so the old one has to come back.
+	i.waitFor("net", "ready")
+	files["net/e2e-shared.network"] = "[Network]\nSubnet=" + prefix + "3.0/24\nGateway=10.99.0.1\n"
+	files["net/component.toml"] = "recreate_networks = true\n" + quick
+	i.commit(files)
+	i.run()
+	i.expectContains("broken network", i.status("net"), "rolled back: ")
+	i.expect("network after the rollback", subnet(), prefix+"2.0/24")
+	i.mustBeActive("e2e-web.service")
+}
+
+func TestRollbackAfterPruneWithoutRegistry(t *testing.T) {
+	i := newInstance(t)
+	registry, stopRegistry := startRegistry(t)
+	files := map[string]string{"app/component.toml": quick, "app/e2e.image": image(registry), "app/e2e-app.container": container}
+	i.commit(files)
+	i.waitFor("app", "ready")
+	keepers := func() string { return i.command("podman", "ps", "--all", "--quiet", "--filter=label=quadkeeper.keep") }
+	i.expect("protected images of a ready component", keepers(), "")
+
+	i.commit(map[string]string{"app/component.toml": quick, "app/e2e-app.service": "[Service]\nExecStart=/usr/bin/sleep 2\n"})
+	i.mustRun()
+	stopRegistry()
+	i.command("podman", "image", "prune", "--all", "--force")
+	time.Sleep(2 * time.Second)
+	i.run()
+	i.expectContains("app", i.status("app"), "rolled back: ")
+	i.expectContains("app", i.property("e2e-app.service", "ExecStart"), "podman")
+	i.expect("protected images after the rollback", keepers(), "")
+}
+
 // The units in packaging run quadkeeper with a settings file and a repository that has to be fetched.
 func TestTimer(t *testing.T) {
 	i := newInstance(t)

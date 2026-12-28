@@ -2,6 +2,8 @@ package host
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -126,6 +128,88 @@ func (Podman) DeleteSecret(ctx context.Context, name string) error {
 	return err
 }
 
+func (Podman) ResourceExists(ctx context.Context, isNetwork bool, name string) (bool, error) {
+	kind := "volume"
+	if isNetwork {
+		kind = "network"
+	}
+	_, err := run(ctx, nil, "podman", kind, "exists", "--", name)
+	if err != nil && failedWithStatus(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// NetworkUsers returns the units of all containers on a network, and the names of containers without one.
+func (Podman) NetworkUsers(ctx context.Context, name string) ([]string, error) {
+	out, err := run(ctx, nil, "podman", "ps", "--all", "--filter=network="+name, "--format=json")
+	if err != nil {
+		return nil, err
+	}
+	var containers []struct {
+		Names  []string
+		Labels map[string]string
+	}
+	if err := json.Unmarshal([]byte(out.stdout), &containers); err != nil {
+		return nil, fmt.Errorf("podman ps: %w", err)
+	}
+	var users []string
+	for _, c := range containers {
+		if unit := c.Labels[unitLabel]; unit != "" {
+			users = append(users, unit)
+		} else {
+			users = append(users, "container "+strings.Join(c.Names, " "))
+		}
+	}
+	return users, nil
+}
+
+func (p Podman) DeleteNetwork(ctx context.Context, name string) error {
+	exists, err := p.ResourceExists(ctx, true, name)
+	if err != nil || !exists {
+		return err
+	}
+	_, err = run(ctx, nil, "podman", "network", "rm", "--", name)
+	return err
+}
+
+const keepLabel = "quadkeeper.keep"
+
+func keeperName(image string) string {
+	sum := sha256.Sum256([]byte(image))
+	return "quadkeeper-keep-" + hex.EncodeToString(sum[:8])
+}
+
+// KeepImage creates a container that is never started. Podman does not prune images that a container uses.
+func (Podman) KeepImage(ctx context.Context, image string) error {
+	_, err := run(ctx, nil, "podman", "create", "--name="+keeperName(image), "--label="+keepLabel+"="+image,
+		"--network=none", "--pull=never", "--", image, "true")
+	return err
+}
+
+func (Podman) ReleaseImage(ctx context.Context, image string) error {
+	_, err := run(ctx, nil, "podman", "rm", "--ignore", "--force", "--", keeperName(image))
+	return err
+}
+
+func (Podman) KeptImages(ctx context.Context) (map[string]bool, error) {
+	out, err := run(ctx, nil, "podman", "ps", "--all", "--filter=label="+keepLabel, "--format=json")
+	if err != nil {
+		return nil, err
+	}
+	var containers []struct{ Labels map[string]string }
+	if err := json.Unmarshal([]byte(out.stdout), &containers); err != nil {
+		return nil, fmt.Errorf("podman ps: %w", err)
+	}
+	kept := map[string]bool{}
+	for _, c := range containers {
+		kept[c.Labels[keepLabel]] = true
+	}
+	return kept, nil
+}
+
+const unitLabel = "PODMAN_SYSTEMD_UNIT"
+
 type Health string
 
 const (
@@ -136,7 +220,7 @@ const (
 
 // Health returns the result of the healthchecks of running containers, by the unit that started them.
 func (Podman) Health(ctx context.Context) (map[string]Health, error) {
-	out, err := run(ctx, nil, "podman", "ps", "--filter=label=PODMAN_SYSTEMD_UNIT", "--format=json")
+	out, err := run(ctx, nil, "podman", "ps", "--filter=label="+unitLabel, "--format=json")
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +239,7 @@ func parseHealth(text string) (map[string]Health, error) {
 	for _, c := range containers {
 		for _, h := range []Health{Healthy, Unhealthy, Starting} {
 			if strings.HasSuffix(c.Status, "("+string(h)+")") {
-				health[c.Labels["PODMAN_SYSTEMD_UNIT"]] = h
+				health[c.Labels[unitLabel]] = h
 			}
 		}
 	}

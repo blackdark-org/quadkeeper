@@ -43,6 +43,9 @@ func (p *run) install(ctx context.Context, c component.Component, units []compon
 	if err := p.store.SaveVersion(next.Version, pinned); err != nil {
 		return err
 	}
+	if err := p.keepImages(ctx, c.Name); err != nil {
+		return err
+	}
 	return p.apply(ctx, c.Name, next)
 }
 
@@ -99,7 +102,13 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 		}
 	}
 	// Saved together with the failure when this is a rollback, so that a kill does not lose it.
-	facts.Changing = next
+	facts.Changing, facts.Recreate = next, false
+	networks := changedNetworks(old, saved)
+	if len(networks) > 0 {
+		if err := p.noteDisplaced(ctx, name); err != nil {
+			return err
+		}
+	}
 	if err := p.save(); err != nil {
 		return err
 	}
@@ -123,11 +132,16 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 	if err != nil {
 		return err
 	}
+	if reason == "" && len(networks) > 0 {
+		if reason, err = p.removeNetworks(ctx, old, facts.Installed, networks); err != nil {
+			return err
+		}
+	}
 	if err := p.Systemd.Reload(ctx); err != nil {
 		return err
 	}
 	if reason == "" {
-		if reason, err = p.start(ctx, next.Units, affected, facts.Settings, false); err != nil {
+		if reason, err = p.start(ctx, launch{next.Units, affected, facts.Settings, false, facts.Displaced}); err != nil {
 			return err
 		}
 	}
@@ -137,7 +151,7 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 	if facts.Failed == next.Version {
 		facts.Failed, facts.Failure = "", ""
 	}
-	facts.Installed, facts.Changing = next, nil
+	facts.Installed, facts.Changing, facts.Displaced = next, nil, nil
 	return p.passed(ctx, facts)
 }
 
@@ -181,11 +195,13 @@ func (p *run) fail(ctx context.Context, name, reason string) error {
 	broken.Passed = false
 	if facts.Confirmed() && facts.Wanted != broken.Version {
 		facts.Failure += "; rollback failed: " + reason
+		facts.Displaced = nil
 		p.Log("%s: rollback failed: %s", name, reason)
 		return p.save()
 	}
 	facts.Failed, facts.Failure = broken.Version, reason
 	if facts.Settings.Hold || facts.LastGood == nil || facts.Confirmed() {
+		facts.Displaced = nil
 		return p.save()
 	}
 	p.Log("%s: rolling back: %s", name, reason)

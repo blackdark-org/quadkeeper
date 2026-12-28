@@ -60,7 +60,7 @@ func (p *run) confirm(ctx context.Context) error {
 // checkAgain repeats the first check after the services were started for another reason than an update.
 func (p *run) checkAgain(ctx context.Context, name string) error {
 	facts := p.state.Components[name]
-	reason, err := p.start(ctx, facts.Installed.Units, nil, facts.Settings, true)
+	reason, err := p.start(ctx, launch{units: facts.Installed.Units, settings: facts.Settings, afterBoot: true})
 	if err != nil {
 		return err
 	}

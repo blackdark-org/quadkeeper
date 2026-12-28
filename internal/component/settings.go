@@ -17,6 +17,8 @@ type Settings struct {
 	Timeout time.Duration `json:"timeout"`
 	// ConfirmAfter is the least time between the first check and the confirmation.
 	ConfirmAfter time.Duration `json:"confirm_after"`
+	// RecreateNetworks lets an update replace a network, which stops everything on it for a moment.
+	RecreateNetworks bool `json:"recreate_networks,omitempty"`
 	// DependsOn names the components that have to run before this one is updated.
 	DependsOn []string `json:"depends_on,omitempty"`
 	// RestartOn lists, by the file of a unit, further files whose change restarts it.
@@ -41,6 +43,7 @@ func parseSettings(data []byte) (Settings, error) {
 	file := struct {
 		DependsOn []string `toml:"depends_on"`
 		OnFailure string   `toml:"on_failure"`
+		Recreate  bool     `toml:"recreate_networks"`
 		Health    struct {
 			Settle       duration `toml:"settle"`
 			Timeout      duration `toml:"timeout"`
@@ -67,12 +70,13 @@ func parseSettings(data []byte) (Settings, error) {
 		return Settings{}, fmt.Errorf("timeout has to be longer than settle")
 	}
 	return Settings{
-		Hold:          file.OnFailure == "hold",
-		Settle:        file.Health.Settle.Duration,
-		Timeout:       file.Health.Timeout.Duration,
-		ConfirmAfter:  file.Health.ConfirmAfter.Duration,
-		DependsOn:     file.DependsOn,
-		RestartOn:     file.RestartOn,
-		PodmanSecrets: file.PodmanSecrets,
+		Hold:             file.OnFailure == "hold",
+		Settle:           file.Health.Settle.Duration,
+		Timeout:          file.Health.Timeout.Duration,
+		ConfirmAfter:     file.Health.ConfirmAfter.Duration,
+		DependsOn:        file.DependsOn,
+		RecreateNetworks: file.Recreate,
+		RestartOn:        file.RestartOn,
+		PodmanSecrets:    file.PodmanSecrets,
 	}, nil
 }

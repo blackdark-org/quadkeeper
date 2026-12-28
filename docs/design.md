@@ -85,11 +85,23 @@ Services are started without waiting for systemd (`--no-block`), and quadkeeper 
 
 A service that is crashing, or that belongs to a version that failed, is stopped before systemd reloads. Otherwise systemd applies the `RestartSec` of the new files to the restart it was already waiting for. It can then start the new version just before quadkeeper does, and that restart would count as a crash of the new version.
 
+### Changed networks and volumes
+
+Podman cannot change a network. It has to be deleted and created again, which stops every container on it, also those of other components. So a component with a changed `.network` file stays pending until one of these is true:
+
+- someone ran `quadkeeper recreate <component>`, which counts for one update
+- its `component.toml` sets `recreate_networks = true`
+- the component has never worked, so there is nothing to protect
+
+quadkeeper then stops what is on the network, deletes it, installs the new version and starts everything again that was running before, including services of suspended components. A rollback brings the old network back in the same way. When a container that quadkeeper did not install is on the network, the component stays pending.
+
+A changed `.volume` file always stays pending while the volume exists, because deleting it deletes its data. Once someone has deleted the volume by hand, the next run creates the new one.
+
 ### Dependencies
 
 A component waits only while a component it depends on is down, meaning one of its services is not running or is unhealthy. The dependency's state does not matter: one that was rolled back is running, so it does not block. If the dependent needed the new version, its own health check fails and it is rolled back as well.
 
-`depends_on` also decides the order of all other steps, for example of starting services again. A dependency on a component that the user does not have, or a cycle, makes the components concerned pending.
+`depends_on` also decides the order of all other steps, for example of starting services again. A dependency on a component that the user does not have, or a cycle, makes the components concerned pending. A component that uses a network or volume of another one should name it in `depends_on`: without that, it is held instead of pending when the network cannot be created.
 
 ### Validation
 
@@ -157,7 +169,9 @@ The digest is looked up only when the image reference in Git is new. If the inst
 
 The pin is on the container and not on the `.image` file, because an image unit asks the registry on every start, even for a digest that is already on the host. In a test with an unreachable registry, only the container with its own pin started.
 
-quadkeeper downloads missing images itself before an update or a rollback, with the options from the `.image` file such as `AuthFile`. If a last good image was deleted from the host, this needs the registry; keeping it on the host is an [open question](#open-questions).
+quadkeeper downloads missing images itself before an update or a rollback, with the options from the `.image` file such as `AuthFile`. 
+
+`podman image prune --all` deletes every image that no container uses. Between an update and its confirmation, and while a component is held, that includes the last good image. For that time quadkeeper creates a container from it that is never started; Podman then keeps the image. These containers are named `quadkeeper-keep-…` and are deleted when they are not needed any more. `podman system prune` and `podman container prune` still delete them, and a rollback after that needs the registry.
 
 ## Repository layout
 
@@ -191,6 +205,7 @@ components = ["backup"]
 # components/paperless/component.toml
 depends_on = ["proxy"]
 on_failure = "hold"
+recreate_networks = true           # default: ask, see "Changed networks and volumes"
 
 [health]
 settle = "5s"
@@ -262,10 +277,10 @@ The local clone holds only the newest commit of the branch. It is replaced by a 
 
 ### Commands
 
-`run`, `status`, `history`, `validate`, `retry <component>`, `suspend <component>`, `resume <component>` and `serve`. `run --repo <path>` uses a local repository without a settings file.
+`run`, `status`, `history`, `validate`, `retry <component>`, `recreate <component>`, `suspend <component>`, `resume <component>` and `serve`. `run --repo <path>` uses a local repository without a settings file.
 
 - `run` and `status` exit with an error when a component is pending, rolled back or held, or when a service is down.
-- `retry`, `suspend` and `resume` wait for the lock and change only the saved facts. The next run acts on them.
+- `retry`, `recreate`, `suspend` and `resume` wait for the lock and change only the saved facts. The next run acts on them.
 - `retry` clears the failed version. It is an error for a component that is not rolled back or held.
 
 `serve` is the permanent mode. It starts a run at a fixed interval and when a webhook with a valid signature (HMAC-SHA256, as sent by GitHub and Forgejo) arrives. Webhooks that arrive during a run lead to one more run. It uses the same code for a run as the timer mode, and listens on localhost unless configured otherwise.
@@ -274,7 +289,7 @@ The local clone holds only the newest commit of the branch. It is replaced by a 
 
 ### Removal
 
-- A component that disappears from Git is stopped, then its installed files are deleted and systemd is reloaded. Podman volumes and networks and all other data stay. The same applies to a single unit that disappears from a component.
+- A component that disappears from Git is stopped, then its installed files are deleted and systemd is reloaded. Podman volumes and networks and all other data stay. When the component comes back, Podman uses them as they are, even if their files have changed in the meantime. The same applies to a single unit that disappears from a component.
 - quadkeeper only touches files it installed. When a file it wants to install already exists and is not its own, the component is pending and the file stays unchanged.
 - When Git has no components for this instance but some are installed, the run is refused, unless it is started with `--allow-empty`.
 - A suspended component that disappears from Git stays until `resume`.
@@ -328,8 +343,3 @@ A separate benchmark checks 50 services without changes in under 2 seconds on a 
 Stop and reconsider when a case needs a seventh state or a special exception.
 
 The container does not cover everything. Before the first real use, the same cases run once on a machine with the target operating system.
-
-## Open questions
-
-- **Changed networks and volumes.** Podman must recreate a network to change it, which stops every container on it, across components. The same goes for a volume. Until decided, a component with a changed `.network` or `.volume` file is pending and keeps running as it is.
-- **Image cleanup.** How to protect last good images from `podman image prune --all`. Without protection, a rollback after a cleanup needs the registry.

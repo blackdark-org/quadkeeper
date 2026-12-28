@@ -31,6 +31,12 @@ type Host struct {
 	// PodmanSecrets and SecretValues describe the Podman secrets by name.
 	PodmanSecrets map[string]host.Secret
 	SecretValues  map[string]string
+	// Networks and Volumes hold the text of the unit that created them, by name.
+	Networks, Volumes map[string]string
+	// NetworkGuests are containers without a unit by the network they are on.
+	NetworkGuests map[string]string
+	// Kept are the images that are protected from Prune.
+	Kept map[string]bool
 	// Behaviours says how processes behave whose unit contains the key, for example an image digest.
 	Behaviours map[string]Behaviour
 	// BeforeChange is called before every change to systemd or Podman.
@@ -93,6 +99,7 @@ func New(t testing.TB) *Host {
 			Runtime: filepath.Join(root, "run"),
 		},
 		Registry: map[string]string{}, Local: map[string]string{},
+		Networks: map[string]string{}, Volumes: map[string]string{}, NetworkGuests: map[string]string{}, Kept: map[string]bool{},
 		PodmanSecrets: map[string]host.Secret{}, SecretValues: map[string]string{},
 		Healthchecks: map[string]bool{}, Behaviours: map[string]Behaviour{},
 		units: map[string]*unit{}, enabled: map[string]bool{},
@@ -233,15 +240,86 @@ func (h *Host) launch(name string, u *unit, at time.Time) {
 		u.Active, u.Sub, u.Result = "failed", "failed", "start-limit-hit"
 		return
 	}
+	for line := range strings.Lines(u.text) {
+		required, isRequirement := strings.CutPrefix(strings.TrimSpace(line), "Requires=")
+		if other := h.units[required]; isRequirement && other != nil && other.Down() && other.Load == "loaded" {
+			h.launch(required, other, at)
+		}
+	}
 	u.recent = append(u.recent, at)
 	u.starts++
 	u.running = u.text
+	h.createResource(u.text)
 	u.Invocation = fmt.Sprintf("%s-%d", name, u.starts)
 	u.since = at
 	u.Active, u.Sub, u.Result = "active", "running", "success"
 	if b := h.behaviour(u); b.Hangs || b.NotifyHealthy {
 		u.Active, u.Sub = "activating", "start"
 	}
+}
+
+// createResource does what a network or volume unit does: it leaves one that already exists as it is.
+func (h *Host) createResource(text string) {
+	unit, _ := unitfile.Parse([]byte(text))
+	file := path.Base(unit.Last("Unit", "SourcePath"))
+	resources := map[string]map[string]string{".network": h.Networks, ".volume": h.Volumes}[path.Ext(file)]
+	name := "systemd-" + strings.TrimSuffix(file, path.Ext(file))
+	if _, exists := resources[name]; resources != nil && !exists {
+		resources[name] = text
+	}
+}
+
+func (h *Host) ResourceExists(_ context.Context, isNetwork bool, name string) (bool, error) {
+	resources := h.Volumes
+	if isNetwork {
+		resources = h.Networks
+	}
+	_, exists := resources[name]
+	return exists, nil
+}
+
+func (h *Host) NetworkUsers(_ context.Context, name string) ([]string, error) {
+	users := h.requiredBy(strings.TrimPrefix(name, "systemd-") + "-network.service")
+	if guest := h.NetworkGuests[name]; guest != "" {
+		users = append(users, guest)
+	}
+	return users, nil
+}
+
+func (h *Host) DeleteNetwork(ctx context.Context, name string) error {
+	h.change("delete network " + name)
+	if users, _ := h.NetworkUsers(ctx, name); len(users) > 0 {
+		return errors.New("network is being used")
+	}
+	delete(h.Networks, name)
+	return nil
+}
+
+func (h *Host) KeepImage(_ context.Context, image string) error {
+	h.change("keep image " + image)
+	h.Kept[image] = true
+	return nil
+}
+
+func (h *Host) ReleaseImage(_ context.Context, image string) error {
+	h.change("release image " + image)
+	delete(h.Kept, image)
+	return nil
+}
+
+func (h *Host) KeptImages(context.Context) (map[string]bool, error) { return maps.Clone(h.Kept), nil }
+
+// Prune deletes all images that no container uses and makes the registry unreachable.
+func (h *Host) Prune() {
+	maps.DeleteFunc(h.Local, func(name, digest string) bool {
+		for _, u := range h.units {
+			if u.Active == "active" && strings.Contains(u.running, digest) {
+				return false
+			}
+		}
+		return !h.Kept[pin(name, digest)]
+	})
+	clear(h.Registry)
 }
 
 func (h *Host) behaviour(u *unit) Behaviour { return h.behaviourOf(u.running) }
@@ -485,6 +563,9 @@ func (h *Host) Generate(_ context.Context, dir, out string) (map[string]componen
 			name = custom + ".service"
 		}
 		text := "[Unit]\nSourcePath=" + filepath.Join(dir, source) + "\n"
+		if network, ok := strings.CutSuffix(merged.Last("Container", "Network"), ".network"); ok {
+			text += "Requires=" + network + "-network.service\n"
+		}
 		for _, e := range merged {
 			text += "[" + e.Section + "]\n" + e.Key + "=" + e.Value + "\n"
 		}
