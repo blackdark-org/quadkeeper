@@ -8,12 +8,12 @@ One binary per host, rootless or root. No Kubernetes, no central server.
 [![CI](https://github.com/blackdark-org/quadkeeper/actions/workflows/ci.yml/badge.svg)](https://github.com/blackdark-org/quadkeeper/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/blackdark-org/quadkeeper)](LICENSE)
 
-[Design](docs/design.md) · [Comparison](docs/comparison.md)
+[Install](docs/install.md) · [Design](docs/design.md) · [Comparison](docs/comparison.md) · [Move from Materia](docs/migrate-from-materia.md)
 
 </div>
 
 > [!NOTE]
-> quadkeeper is a prototype. It installs, checks and rolls back components from a local Git repository. Templates, secrets, remote repositories and notifications are missing. Do not use it for real services.
+> quadkeeper is young. Its tests cover the failure cases on real systemd and Podman, but hardly any host uses it yet. The configuration can change before 1.0.
 
 ## Why
 
@@ -24,10 +24,33 @@ Podman Quadlet runs containers as systemd services, but getting changes from Git
 - **Your files stay normal**: plain Quadlet files and systemd timers, with templates only where you want them.
 - **You see what happened**: status per component, a history, Prometheus metrics and notifications through Apprise.
 
-These are the goals. The [design](docs/design.md) describes how they are meant to work, and the [comparison](docs/comparison.md) shows what already exists.
+```console
+$ quadkeeper status
+COMPONENT  STATE        COMMIT    RUNNING  REASON
+backup     ready        4f1c02ab  2/3
+paperless  rolled back  4f1c02ab  3/3      paperless.service became unhealthy
+proxy      unconfirmed  9be07d15  1/1
+```
+
+## How it works
+
+Each host fetches the repository, every 5 minutes or on a webhook. A directory in `components/` is updated and rolled back as one unit:
+
+1. Its files are checked with Podman and systemd, and its images are downloaded. Until this works, the old version keeps running.
+2. The new files are installed and only the services they affect are restarted.
+3. A service has to become healthy. If it does not, the last good files, images and secrets come back.
+4. A later run checks again. Only then the version counts as good.
+
+It works with plain Quadlet files and systemd units. Go templates, values per host and user, [SOPS](https://github.com/getsops/sops) secrets, dependencies and a policy for components that must not be rolled back are there when you need them.
+
+## Get started
+
+[Install quadkeeper](docs/install.md), as root or as a rootless user. It takes one binary, a settings file and a systemd timer.
 
 ## More
 
+- [Design](docs/design.md): every rule, setting and metric.
+- [Comparison](docs/comparison.md) with other tools, and when not to use quadkeeper.
 - [Contributing](CONTRIBUTING.md): dev setup and `mise run check`. Issues and PRs are welcome.
 
 ---
