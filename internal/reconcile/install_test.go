@@ -213,7 +213,7 @@ func TestPullNeverUsesOnlyLocalImages(t *testing.T) {
 func TestStoppedServiceNeedsAttention(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	w.apply(repo{"web/web.container": container("app:1")})
+	w.apply(repo{"web/web.service": "[Service]\nExecStart=/x\n"})
 	for _, running := range []bool{true, false} {
 		if !running {
 			_ = w.host.Stop(t.Context(), "web.service")
@@ -223,4 +223,17 @@ func TestStoppedServiceNeedsAttention(t *testing.T) {
 			t.Errorf("service running: %t, needs attention: %t, %v", running, status.NeedsAttention(), err)
 		}
 	}
+}
+
+func TestImageFileWithADigest(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	at := func(digest string) repo {
+		return repo{"web/web.container": "[Container]\nImage=app.image\n", "web/app.image": "[Image]\nImage=reg.example/app@" + digest + "\n"}
+	}
+	for _, digest := range []string{"sha256:app1", "sha256:app2"} {
+		w.apply(at(digest))
+		w.expectRuns("web.service", "Image=reg.example/app@"+digest)
+	}
+	w.expectStarts(map[string]int{"web.service": 2})
 }
