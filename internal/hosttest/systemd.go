@@ -29,7 +29,9 @@ type unit struct {
 }
 
 func (h *Host) Reload(ctx context.Context) error {
-	h.change("reload")
+	if err := h.change(ctx, "reload"); err != nil {
+		return err
+	}
 	out, err := os.MkdirTemp("", "hosttest")
 	if err != nil {
 		return err
@@ -62,18 +64,24 @@ func (h *Host) Reload(ctx context.Context) error {
 	return nil
 }
 
-func (h *Host) Start(_ context.Context, names ...string) error { return h.queue(names, false) }
+func (h *Host) Start(ctx context.Context, names ...string) error {
+	return h.queue(ctx, names, false)
+}
 
-func (h *Host) Restart(_ context.Context, names ...string) error { return h.queue(names, true) }
+func (h *Host) Restart(ctx context.Context, names ...string) error {
+	return h.queue(ctx, names, true)
+}
 
-func (h *Host) queue(names []string, restart bool) error {
+func (h *Host) queue(ctx context.Context, names []string, restart bool) error {
 	for _, name := range names {
 		if h.unit(name).Load != "loaded" {
 			return fmt.Errorf("unit %s not found", name)
 		}
 	}
 	for _, name := range names {
-		h.change("start " + name)
+		if err := h.change(ctx, "start "+name); err != nil {
+			return err
+		}
 		h.advance(name, h.unit(name))
 		if u := h.unit(name); u.Active != "active" || restart {
 			for _, other := range h.requiredBy(name) {
@@ -96,12 +104,14 @@ func (h *Host) requiredBy(name string) []string {
 	return found
 }
 
-func (h *Host) QueueStop(_ context.Context, names ...string) error {
+func (h *Host) QueueStop(ctx context.Context, names ...string) error {
 	for _, name := range names {
 		for _, other := range h.requiredBy(name) {
 			h.enqueue(h.unit(other), true)
 		}
-		h.change("stop " + name)
+		if err := h.change(ctx, "stop "+name); err != nil {
+			return err
+		}
 		u := h.unit(name)
 		h.advance(name, u)
 		h.enqueue(u, true)
@@ -122,11 +132,13 @@ func (h *Host) enqueue(u *unit, stops bool) {
 // changeTakes is how long each command to systemd or Podman takes, so that things happen between two of them.
 const changeTakes = 20 * time.Millisecond
 
-func (h *Host) change(name string) {
+// change returns an error when the run was told to stop, as a killed command would.
+func (h *Host) change(ctx context.Context, name string) error {
 	if h.BeforeChange != nil {
 		h.BeforeChange(name)
 	}
 	h.Sleep(changeTakes)
+	return ctx.Err()
 }
 
 // systemd refuses more than this many starts within this time, unless the unit is reset.
@@ -219,9 +231,11 @@ func (h *Host) Reboot() {
 }
 
 // Stop leaves containers in the state failed, as systemd does for a process that ends with an error on SIGTERM.
-func (h *Host) Stop(_ context.Context, names ...string) error {
+func (h *Host) Stop(ctx context.Context, names ...string) error {
 	for _, name := range names {
-		h.change("stop " + name)
+		if err := h.change(ctx, "stop "+name); err != nil {
+			return err
+		}
 		for _, other := range h.requiredBy(name) {
 			h.stop(h.unit(other))
 		}
@@ -238,17 +252,21 @@ func (h *Host) stop(u *unit) {
 	}
 }
 
-func (h *Host) Enable(_ context.Context, names ...string) error {
+func (h *Host) Enable(ctx context.Context, names ...string) error {
 	for _, name := range names {
-		h.change("enable " + name)
+		if err := h.change(ctx, "enable "+name); err != nil {
+			return err
+		}
 		h.enabled[name] = true
 	}
 	return nil
 }
 
-func (h *Host) Disable(_ context.Context, names ...string) error {
+func (h *Host) Disable(ctx context.Context, names ...string) error {
 	for _, name := range names {
-		h.change("disable " + name)
+		if err := h.change(ctx, "disable "+name); err != nil {
+			return err
+		}
 		delete(h.enabled, name)
 	}
 	return nil

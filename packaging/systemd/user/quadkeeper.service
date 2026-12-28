@@ -5,3 +5,5 @@ Documentation=https://github.com/blackdark-org/quadkeeper
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/quadkeeper run
+# quadkeeper ends its own commands. Without this, one of them could look like a failed update.
+KillMode=mixed

@@ -44,6 +44,8 @@ type world struct {
 	*testing.T
 	host   *hosttest.Host
 	runner *reconcile.Runner
+	// ctx is what runs get.
+	ctx context.Context
 	// secrets are the values in Git by key.
 	secrets map[string]string
 }
@@ -55,7 +57,7 @@ func newWorld(t *testing.T) *world {
 	for _, image := range []string{"app:1", "app:2", "db:1"} {
 		h.Registry["reg.example/"+image] = "sha256:" + strings.ReplaceAll(image, ":", "")
 	}
-	return &world{T: t, host: h, secrets: map[string]string{}, runner: &reconcile.Runner{
+	return &world{T: t, host: h, ctx: context.Background(), secrets: map[string]string{}, runner: &reconcile.Runner{
 		Systemd: h, Podman: h, Quadlet: h, Paths: h.Paths, User: "tester",
 		Now: h.Now, Sleep: h.Sleep, Log: slog.New(slog.NewTextHandler(t.Output(), nil)),
 	}}
@@ -85,7 +87,7 @@ func (w *world) try(r repo, options reconcile.Options) error {
 	for name, f := range files {
 		snapshot.Components = append(snapshot.Components, component.New(name, f, "", w.secret))
 	}
-	return w.runner.Run(context.Background(), func(context.Context) (reconcile.Snapshot, error) { return snapshot, nil }, options)
+	return w.runner.Run(w.ctx, func(context.Context) (reconcile.Snapshot, error) { return snapshot, nil }, options)
 }
 
 type options = reconcile.Options
