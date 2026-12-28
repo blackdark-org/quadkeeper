@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -155,19 +156,39 @@ func (k checker) verifyPlainUnits(ctx context.Context, stage, candidates []compo
 			if !ok || component.Classify(f.Path) != component.Plain {
 				continue
 			}
-			if k.warnMissing != nil {
-				var missing []string
-				missing, problem = splitMissingPrograms(problem)
-				for _, text := range missing {
-					k.warnMissing(c.Name, text)
-				}
-			}
-			if problem != "" {
+			if problem = k.withoutMissingPrograms(c, problem); problem != "" {
 				rejected[c.Name] = f.Path + ": " + problem
 			}
 		}
 	}
 	return nil
+}
+
+var missingProgram = regexp.MustCompile(`: Command (\S+) is not executable: `)
+
+// withoutMissingPrograms drops the lines of problem about programs that c brings along, because they are not installed
+// yet. When warnMissing is set, it gets the lines about other programs.
+func (k checker) withoutMissingPrograms(c component.Component, problem string) string {
+	var rest []string
+	for _, line := range strings.Split(problem, "; ") {
+		missing := missingProgram.FindStringSubmatch(line)
+		switch {
+		case missing != nil && installs(c, missing[1]):
+		case missing != nil && k.warnMissing != nil:
+			k.warnMissing(c.Name, line)
+		default:
+			rest = append(rest, line)
+		}
+	}
+	return strings.Join(rest, "; ")
+}
+
+// installs tells whether program is an executable file of c. It compares only the end of the path, because validate does
+// not know the home directory of the user.
+func installs(c component.Component, program string) bool {
+	return slices.ContainsFunc(c.Files, func(f component.File) bool {
+		return f.Exec && component.Classify(f.Path) == component.Config && strings.HasSuffix(program, "/quadkeeper/"+c.Name+"/"+f.Path)
+	})
 }
 
 // strayDropIn finds a drop-in for a unit outside the component.

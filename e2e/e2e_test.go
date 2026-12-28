@@ -154,7 +154,9 @@ func TestRejectedComponents(t *testing.T) {
 		"foreign/e2e-foreign2.service":  sleeper,
 	}
 	files := maps.Clone(broken)
-	files["good/e2e-good.service"], files["good/component.toml"] = sleeper, quick
+	files["good/component.toml"] = quick
+	files["good/e2e-good.service"] = "[Service]\nTimeoutStopSec=1\nExecStart=" + quadlets + "/quadkeeper/good/sleep.sh\n"
+	files["good/sleep.sh"] = "#!/bin/sh\nexec sleep infinity\n"
 	i.commit(files)
 	if _, ok := i.run(); ok {
 		t.Error("the run did not report a problem")

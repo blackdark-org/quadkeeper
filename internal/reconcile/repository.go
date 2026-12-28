@@ -5,9 +5,7 @@ import (
 	"maps"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
 	"github.com/blackdark-org/quadkeeper/internal/render"
@@ -79,19 +77,4 @@ func placeholder(name string) component.File {
 		return component.File{Path: name, Data: []byte("[Network]\n")}
 	}
 	return component.File{Path: name, Data: []byte("[Volume]\n")}
-}
-
-var missingProgram = regexp.MustCompile(`: Command \S+ is not executable: `)
-
-// splitMissingPrograms separates programs that do not exist on this machine from real problems.
-func splitMissingPrograms(problem string) (missing []string, rest string) {
-	var others []string
-	for _, line := range strings.Split(problem, "; ") {
-		if missingProgram.MatchString(line) {
-			missing = append(missing, line)
-		} else {
-			others = append(others, line)
-		}
-	}
-	return missing, strings.Join(others, "; ")
 }

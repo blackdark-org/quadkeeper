@@ -94,7 +94,11 @@ func (i *instance) commit(files map[string]string) {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			i.Fatal(err)
 		}
-		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+		mode := os.FileMode(0o644)
+		if filepath.Ext(path) == ".sh" {
+			mode = 0o755
+		}
+		if err := os.WriteFile(target, []byte(content), mode); err != nil {
 			i.Fatal(err)
 		}
 	}
