@@ -218,3 +218,15 @@ func TestHistory(t *testing.T) {
 		t.Errorf("got %d records, %v", len(all), err)
 	}
 }
+
+func TestRollbackCountsAsOneAlsoWhenGitHasMovedOn(t *testing.T) {
+	t.Parallel()
+	w := confirmed(t, hosttest.Behaviour{Crashes: true, CrashesAfter: 20 * time.Second})
+	w.apply(v2)
+	w.host.Sleep(time.Minute)
+	w.apply(v2.with(repo{"web/web.container": "[Container]\nImagee=x\n"}))
+	w.expectRuns("web.service", "@sha256:app1")
+	if counts := w.status("web").Counts; counts != (state.Counts{Updates: 2, Failures: 1, Rollbacks: 1}) {
+		t.Errorf("counted %+v", counts)
+	}
+}
