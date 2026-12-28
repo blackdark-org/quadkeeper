@@ -54,6 +54,10 @@ func (h *Host) Reload(ctx context.Context) error {
 		if e.IsDir() {
 			continue
 		}
+		if target, _ := os.Readlink(filepath.Join(h.Paths.Units, e.Name())); target == os.DevNull {
+			h.unit(e.Name()).Load, h.unit(e.Name()).File = "masked", ""
+			continue
+		}
 		data, err := os.ReadFile(filepath.Join(h.Paths.Units, e.Name()))
 		if err != nil {
 			return err
@@ -290,6 +294,9 @@ func (h *Host) ResetFailed(_ context.Context, names ...string) error {
 // Show reports the state before systemd worked on its queue. So a caller sees the old process once after a restart.
 func (h *Host) Show(_ context.Context, names ...string) (map[string]host.UnitStatus, error) {
 	statuses := map[string]host.UnitStatus{}
+	if len(names) == 0 {
+		return statuses, nil
+	}
 	for _, name := range names {
 		u := h.unit(name)
 		if !u.Queued {

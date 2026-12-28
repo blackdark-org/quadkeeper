@@ -1,6 +1,7 @@
 package hosttest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -17,7 +18,7 @@ func (h *Host) createResource(text string) {
 	unit, _ := unitfile.Parse([]byte(text))
 	file := path.Base(unit.Last("Unit", "SourcePath"))
 	resources := map[string]map[string]string{".network": h.Networks, ".volume": h.Volumes}[path.Ext(file)]
-	name := "systemd-" + strings.TrimSuffix(file, path.Ext(file))
+	name := cmp.Or(unit.Last("Network", "NetworkName"), unit.Last("Volume", "VolumeName"), "systemd-"+strings.TrimSuffix(file, path.Ext(file)))
 	if _, exists := resources[name]; resources != nil && !exists {
 		resources[name] = text
 	}
@@ -33,7 +34,8 @@ func (h *Host) ResourceExists(_ context.Context, isNetwork bool, name string) (b
 }
 
 func (h *Host) NetworkUsers(_ context.Context, name string) ([]string, error) {
-	users := h.requiredBy(strings.TrimPrefix(name, "systemd-") + "-network.service")
+	creator, _ := unitfile.Parse([]byte(h.Networks[name]))
+	users := h.requiredBy(strings.TrimSuffix(path.Base(creator.Last("Unit", "SourcePath")), ".network") + "-network.service")
 	for user, u := range h.units {
 		if u.Active == "active" && strings.Contains(u.running, "Network="+name+"\n") {
 			users = append(users, user)

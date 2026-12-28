@@ -31,6 +31,7 @@ func TestInvalidComponentKeepsRunningAndOthersUpdate(t *testing.T) {
 		"drop-in for others":         {repo{"web/sshd.service.d/x.conf": "[Service]\n"}, "no such unit"},
 		"Quadlet drop-in for others": {repo{"web/db.container.d/x.conf": "[Container]\nExec=evil\n"}, "no such unit"},
 		"same generated unit":        {repo{"web/web.service": "[Service]\nExecStart=/x\n"}, "unit of the same name"},
+		"same unit twice":            {repo{"web/sub/web.container": container("app:1")}, "the component has web.container twice"},
 		"unit in two components":     {repo{"web/db.container": container("app:1")}, "db.container also exists in component db"},
 	}
 	for name, test := range tests {
@@ -94,6 +95,14 @@ func TestDoesNotTouchWhatOthersInstalled(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMaskedUnitIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.must(errors.Join(os.MkdirAll(w.host.Paths.Units, 0o755), os.Symlink("/dev/null", w.unitFile("web.service")), w.host.Reload(t.Context())))
+	w.apply(repo{"web/web.container": container("app:1")})
+	w.expectState("web", state.Pending, "web.service is masked")
 }
 
 func TestRemovesWhatIsGoneFromGit(t *testing.T) {
@@ -218,7 +227,8 @@ func TestSecondRunWaits(t *testing.T) {
 func TestFilesAreProtectedButReadableInContainers(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	w.apply(repo{"web/web.container": container("app:1"), "web/conf/a": "1"})
+	r := repo{"web/web.container": container("app:1"), "web/conf/a": "1"}
+	w.apply(r)
 	for path, want := range map[string]os.FileMode{
 		w.quadletFile(""): 0o700, w.quadletFile("web"): 0o700, w.quadletFile("web/conf"): 0o755, w.quadletFile("web/conf/a"): 0o644,
 		w.host.Paths.State: 0o700, w.host.Paths.Runtime: 0o700,
@@ -229,6 +239,12 @@ func TestFilesAreProtectedButReadableInContainers(t *testing.T) {
 	}
 	if w.exists(filepath.Join(w.host.Paths.Runtime, "staging")) {
 		t.Error("staging files are left")
+	}
+
+	w.must(os.Chmod(w.quadletFile("web/conf/a"), 0o600))
+	w.apply(r)
+	if info, err := os.Stat(w.quadletFile("web/conf/a")); err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("a changed mode was not repaired: %v, %v", info.Mode().Perm(), err)
 	}
 }
 

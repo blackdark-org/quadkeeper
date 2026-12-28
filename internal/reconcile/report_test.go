@@ -143,6 +143,26 @@ func TestUnsentChangesAreKept(t *testing.T) {
 	inbox.expect("web: ready > suspended", "web: ready > suspended", "web: ready > suspended")
 }
 
+func TestOnlyTheLatestUnsentChangesAreKept(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r := repo{"web/web.container": container("app:1")}
+	w.apply(r)
+	inbox := w.subscribe()
+	inbox.fail = errors.New("no route to host")
+	for range 51 {
+		w.must(w.runner.Suspend(t.Context(), "web"))
+		w.apply(r)
+		w.must(w.runner.Resume(t.Context(), "web"))
+		w.apply(r)
+	}
+	inbox.got = nil
+	w.apply(r)
+	if len(inbox.got) != 100 || inbox.got[99] != "web: suspended > unconfirmed" {
+		t.Errorf("got %d changes: %q", len(inbox.got), inbox.got)
+	}
+}
+
 func TestFailingRunsAreReported(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

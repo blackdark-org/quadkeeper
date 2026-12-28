@@ -87,6 +87,18 @@ func TestParseHealth(t *testing.T) {
 	}
 }
 
+func TestParseSecrets(t *testing.T) {
+	text := `[
+  {"ID": "1", "Spec": {"Name": "own", "Driver": {"Name": "file"}, "Labels": {"quadkeeper.component": "web", "quadkeeper.hash": "ab"}}},
+  {"ID": "2", "Spec": {"Name": "foreign", "Driver": {"Name": "file"}, "Labels": {}}}
+]`
+	got, err := parseSecrets(text)
+	want := map[string]Secret{"own": {Component: "web", Hash: "ab"}, "foreign": {}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
 func TestParseImage(t *testing.T) {
 	const names = `"Digest": "sha256:a", "RepoDigests": ["b.example/app@sha256:a"]`
 	for text, want := range map[string]Image{

@@ -34,7 +34,7 @@ func TestRestartsOnlyWhatAChangeAffects(t *testing.T) {
 		"web/worker.env":        "A=1",
 		"web/conf/nginx/a.conf": "1",
 		"web/confidential":      "1",
-		"web/tool.service":      "[Service]\nExecStart=/bin/tool\n",
+		"web/tool.conf":         "1",
 	}
 	units := []string{"web.service", "web-pod.service", "worker.service", "tool.service"}
 	tests := map[string]struct {
@@ -49,12 +49,14 @@ func TestRestartsOnlyWhatAChangeAffects(t *testing.T) {
 		"a Quadlet drop-in":            {repo{"web/worker.container.d/x.conf": "[Container]\nExec=y\n"}, []string{"worker.service"}},
 		"a systemd drop-in":            {repo{"web/worker.service.d/x.conf": "[Service]\nNice=5\n"}, []string{"worker.service"}},
 		"a plain unit":                 {repo{"web/tool.service": "[Service]\nExecStart=/bin/tool2\n"}, []string{"tool.service"}},
+		"a file with an absolute path": {repo{"web/tool.conf": "2"}, []string{"tool.service"}},
 		"a pod and with it its member": {repo{"web/web.pod": "[Pod]\nPodName=x\n"}, []string{"web-pod.service", "web.service"}},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t)
+			base := base.with(repo{"web/tool.service": "[Service]\nExecStart=/bin/tool --config=" + w.quadletFile("web/tool.conf") + "\n"})
 			w.apply(base)
 			w.apply(base.with(test.change))
 			want := map[string]int{}
@@ -80,11 +82,15 @@ func TestJobsAreInstalledButNotRun(t *testing.T) {
 		"jobs/once.service":      "[Service]\nType=oneshot\nExecStart=/bin/x\n",
 		"jobs/other.service":     "[Service]\nExecStart=/bin/x\n",
 		"jobs/nightly.timer":     "[Timer]\nOnCalendar=daily\nUnit=other.service\n",
+		"jobs/inbox.service":     "[Service]\nExecStart=/bin/x\n",
+		"jobs/inbox.path":        "[Path]\nPathExists=/x\n",
+		"jobs/answer.service":    "[Service]\nExecStart=/bin/x\n",
+		"jobs/web.socket":        "[Socket]\nListenStream=1\nService=answer.service\n",
 	})
 	w.expectState("jobs", state.Unconfirmed, "")
 	w.expectStarts(map[string]int{
-		"backup.timer": 1, "nightly.timer": 1,
-		"backup.service": 0, "migrate.service": 0, "once.service": 0, "other.service": 0,
+		"backup.timer": 1, "nightly.timer": 1, "inbox.path": 1, "web.socket": 1,
+		"backup.service": 0, "migrate.service": 0, "once.service": 0, "other.service": 0, "inbox.service": 0, "answer.service": 0,
 	})
 	if !w.host.Enabled("backup.timer") || w.host.Enabled("nightly.timer") {
 		t.Error("only the timer with an [Install] section should be enabled")
@@ -179,11 +185,14 @@ func TestUnitsWithInstallSectionFollowTheirChanges(t *testing.T) {
 func TestBrokenUpdateIsNotMistakenForTheOldService(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	r := repo{"web/web.container": container("app:1")}
+	r := repo{"web/web.container": container("app:1"), "web/component.toml": "[health]\nsettle = \"0s\"\n"}
 	w.apply(r)
 	w.host.Behaviours["app2"] = hosttest.Behaviour{Crashes: true}
 	w.apply(r.with(repo{"web/web.container": container("app:2")}))
 	w.expectState("web", state.Held, "web.service failed") // nothing was confirmed yet
+	if counts := w.status("web").Counts; counts != (state.Counts{Updates: 1, Failures: 1}) {
+		t.Errorf("counted %+v", counts)
+	}
 }
 
 func TestNewTagIsDownloadedEvenIfAnOldCopyIsOnTheHost(t *testing.T) {
@@ -214,15 +223,18 @@ func TestStoppedServiceNeedsAttention(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.apply(repo{"web/web.service": "[Service]\nExecStart=/x\n"})
-	for _, running := range []bool{true, false} {
-		if !running {
-			_ = w.host.Stop(t.Context(), "web.service")
-		}
+	expect := func(name string, want bool) {
+		t.Helper()
 		status, err := w.runner.Status(t.Context())
-		if err != nil || status.NeedsAttention() == running {
-			t.Errorf("service running: %t, needs attention: %t, %v", running, status.NeedsAttention(), err)
+		if err != nil || status.NeedsAttention() != want {
+			t.Errorf("%s: needs attention: %t, %v", name, status.NeedsAttention(), err)
 		}
 	}
+	expect("running", false)
+	_ = w.host.Stop(t.Context(), "web.service")
+	expect("stopped", true)
+	w.must(w.runner.Suspend(t.Context(), "web"))
+	expect("suspended", false)
 }
 
 func TestImageFileWithADigest(t *testing.T) {
