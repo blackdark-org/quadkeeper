@@ -87,14 +87,14 @@ func (c Component) HasHealthcheck(source string, inImage bool) bool {
 
 func HasDigest(reference string) bool { return strings.Contains(reference, "@") }
 
-// Pinned returns the component with a drop-in for each container whose image is only named by tag.
+// Pinned returns the component with a drop-in for each container that does not name its image by digest itself.
 func (c Component) Pinned(images []Image, digests map[string]string) Component {
 	files := slices.Clone(c.Files)
 	for _, image := range images {
-		if HasDigest(image.Reference) {
-			continue
-		}
 		for _, container := range image.Containers {
+			if unit, err := c.quadlet(container); err == nil && HasDigest(unit.Last("Container", "Image")) {
+				continue
+			}
 			files = append(files, File{
 				Path: container + ".d/" + pinFile,
 				Data: []byte("[Container]\nImage=" + digests[image.Reference] + "\n"),
