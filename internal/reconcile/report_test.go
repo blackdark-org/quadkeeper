@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackdark-org/quadkeeper/internal/component"
 	"github.com/blackdark-org/quadkeeper/internal/host"
 	"github.com/blackdark-org/quadkeeper/internal/hosttest"
 	"github.com/blackdark-org/quadkeeper/internal/notify"
@@ -183,6 +184,28 @@ func TestFailingRunsAreReported(t *testing.T) {
 	}
 	w.apply(r)
 	inbox.expect(": runs fail > runs work")
+}
+
+type brokenQuadlet struct{ reconcile.Quadlet }
+
+func (brokenQuadlet) Generate(context.Context, string, string) (map[string]component.GeneratedUnit, error) {
+	return nil, errors.New("no generator")
+}
+
+func TestAbortedRunChangesNothingButItsErrors(t *testing.T) {
+	t.Parallel()
+	w := confirmed(t, hosttest.Behaviour{})
+	w.runner.Quadlet = brokenQuadlet{w.host}
+	if err := w.try(v2, options{}); err == nil || !strings.Contains(err.Error(), "no generator") {
+		t.Errorf("got %v", err)
+	}
+	w.expectState("web", state.Ready, "")
+	if status, err := w.runner.Status(t.Context()); err != nil || len(status.Errors) != 1 {
+		t.Errorf("got %+v, %v", status, err)
+	}
+	w.runner.Quadlet = w.host
+	w.apply(v2)
+	w.expectState("web", state.Unconfirmed, "")
 }
 
 func TestFailingFetchIsReportedAfterAWhile(t *testing.T) {

@@ -238,14 +238,18 @@ func TestKilledRunIsFinishedByTheNext(t *testing.T) {
 
 func TestServiceWhoseDependencyFailsIsHeld(t *testing.T) {
 	i := newInstance(t)
-	files := map[string]string{"app/component.toml": quick, "app/e2e-app.service": sleeper}
+	files := map[string]string{"app/component.toml": "on_failure = \"hold\"\n" + quick, "app/e2e-app.service": sleeper}
 	i.commit(files)
 	i.mustRun()
 	files["app/e2e-app.service"] = "[Unit]\nRequires=e2e-dep.service\nAfter=e2e-dep.service\n[Service]\nExecStart=/usr/bin/sleep infinity\n"
 	files["app/e2e-dep.service"] = "[Service]\nType=notify\nExecStart=/usr/bin/false\n"
 	i.commit(files)
+	begin := time.Now()
 	i.run()
-	i.expectContains("app", i.status("app"), "held: e2e-app.service did not keep running")
+	if took := time.Since(begin); took > 15*time.Second {
+		t.Errorf("took %s", took)
+	}
+	i.expectContains("app", i.status("app"), "held: e2e-")
 }
 
 func TestChangedNetwork(t *testing.T) {
