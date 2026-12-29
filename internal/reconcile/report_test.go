@@ -260,6 +260,9 @@ func TestHistory(t *testing.T) {
 	if all, err := w.runner.History(""); err != nil || len(all) != 6 {
 		t.Errorf("got %d records, %v", len(all), err)
 	}
+	if _, err := w.runner.History("wbe"); err == nil {
+		t.Error("a component that does not exist was accepted")
+	}
 }
 
 func TestRollbackCountsAsOneAlsoWhenGitHasMovedOn(t *testing.T) {
