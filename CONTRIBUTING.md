@@ -11,4 +11,5 @@ mise run check
 ## Pull requests
 
 - `mise run check` green before you push.
+- After changing `internal/host`, `internal/hosttest` or how units are started, stopped or validated, run `mise run e2e` too (needs Docker). CI does not run it on pull requests.
 - Conventional Commits; one topic per PR.
