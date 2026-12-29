@@ -97,7 +97,7 @@ If the first start of a rootless service takes more than a minute, look at `syst
 
 With a timer, every 5 minutes. The unit files are in the archive from step 1. In another shell, such as the rootless user's, first run step 1 up to `tar` again in a directory of that user. That sets `$name` and unpacks the files.
 
-As a rootless user:
+As a rootless user. If you switched to that user with `sudo` or `su`, first run `export XDG_RUNTIME_DIR=/run/user/$(id -u)`. Without it, `systemctl --user` cannot connect.
 
 ```bash
 mkdir -p ~/.config/systemd/user
