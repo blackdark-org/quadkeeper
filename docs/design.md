@@ -313,7 +313,9 @@ The local clone holds only the newest commit of the branch. It is replaced by a 
 ### Removal
 
 - A component that disappears from Git is stopped, then its installed files are deleted and systemd is reloaded. Podman volumes and networks and all other data stay. When the component comes back, Podman uses them as they are, even if their files have changed in the meantime. The same applies to a single unit that disappears from a component.
+- quadkeeper follows no link that leads out of the directory of a component, because a container could have put it there. A component whose files are behind such a link fails with an error until the link is gone. To keep data on another disk, mount it there or name its path in the unit.
 - quadkeeper only touches files it installed. When a file it wants to install already exists and is not its own, the component is pending and the file stays unchanged.
+- The exception is names that start with `.quadkeeper-`. They are reserved for files that are still being written, and a component that contains one is pending. Before writing, quadkeeper deletes whatever has the temporary name of that file, no matter who made it. Otherwise a container could block the updates of its component with a directory of that name.
 - When Git has no components for this instance but some are installed, the run is refused, unless it is started with `--allow-empty`.
 - A suspended component that disappears from Git stays until `resume`.
 - A unit belongs to one component. When it moves to another one, the new component is pending until neither the installed nor the last good version of the old component contains the unit. The service is down in between, for at least `confirm_after`.

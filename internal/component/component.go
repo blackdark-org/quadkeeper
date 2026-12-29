@@ -19,6 +19,8 @@ const (
 	settingsFile = "component.toml"
 	// Drop-ins apply in the order of their names, so this one has to sort last.
 	pinFile = "zzz-quadkeeper-image.conf"
+	// ReservedPrefix starts the names of files that are still being written.
+	ReservedPrefix = ".quadkeeper-"
 )
 
 type File struct {
@@ -129,7 +131,7 @@ func (c Component) check() string {
 			return f.Path + ": template units are not supported"
 		case slices.Contains(quadletTypes, "."+strings.TrimSuffix(dir, ".d")) && strings.HasSuffix(dir, ".d"):
 			return f.Path + ": this drop-in would apply to every component"
-		case path.Base(f.Path) == pinFile || kind == PodmanSecret:
+		case path.Base(f.Path) == pinFile || kind == PodmanSecret || strings.Contains("/"+f.Path, "/"+ReservedPrefix):
 			return f.Path + ": the name is reserved"
 		}
 	}

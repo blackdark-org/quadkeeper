@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
 	"github.com/blackdark-org/quadkeeper/internal/host"
@@ -89,26 +90,17 @@ func (p *run) deleteFile(ctx context.Context, name, file string) error {
 	if component.Classify(file) == component.PodmanSecret {
 		return p.deleteSecret(ctx, name, file)
 	}
-	target := p.targetPath(name, file)
-	if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	dir := p.targetDir(name, file)
+	if err := state.DeleteFile(dir, file); err != nil {
 		return err
 	}
-	root := p.Paths.Quadlet
-	if kind := component.Classify(file); kind == component.Plain || kind == component.PlainDropIn {
-		root = p.Paths.Units
-	}
-	for dir := filepath.Dir(target); dir != root; dir = filepath.Dir(dir) {
-		if os.Remove(dir) != nil {
-			break // it still holds other files
-		}
+	if dir != p.Paths.Units {
+		_ = syscall.Rmdir(dir) // fails while it holds other files, or when someone replaced it
 	}
 	return nil
 }
 
 func (p *run) writeFiles(ctx context.Context, c component.Component) error {
-	if err := os.MkdirAll(p.Paths.Quadlet, 0o700); err != nil {
-		return err
-	}
 	var inComponent, inUnits []component.File
 	for _, f := range c.Files {
 		switch component.Classify(f.Path) {
@@ -123,7 +115,11 @@ func (p *run) writeFiles(ctx context.Context, c component.Component) error {
 		}
 	}
 	if len(inComponent) > 0 {
-		if err := state.InstallFiles(filepath.Join(p.Paths.Quadlet, c.Name), inComponent); err != nil {
+		dir := filepath.Join(p.Paths.Quadlet, c.Name)
+		if err := errors.Join(state.PrivateDir(p.Paths.Quadlet), state.PrivateDir(dir)); err != nil {
+			return err
+		}
+		if err := state.InstallFiles(dir, inComponent); err != nil {
 			return err
 		}
 	}

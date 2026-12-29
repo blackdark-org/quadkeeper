@@ -2,10 +2,7 @@ package reconcile
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -46,13 +43,11 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 	if err != nil {
 		return err
 	}
-	onHost, err := p.readFiles(ctx, saved)
+	onHost, err := p.unchangedFiles(ctx, saved)
 	if err != nil {
 		return err
 	}
-	changed := !slices.EqualFunc(saved.Files, onHost.Files, func(a, b component.File) bool {
-		return a.Path == b.Path && string(a.Data) == string(b.Data)
-	})
+	changed := len(onHost.Files) < len(saved.Files)
 	if !changed && len(down) == 0 && len(facts.Restarting) == 0 {
 		return nil
 	}
@@ -112,34 +107,22 @@ func (p *run) restoreFiles(ctx context.Context, saved component.Component) error
 	return p.Systemd.Reload(ctx)
 }
 
-// readFiles reads what the host has in place of the files of saved.
-func (p *run) readFiles(ctx context.Context, saved component.Component) (component.Component, error) {
+// unchangedFiles returns the files of saved that are on the host as they were installed.
+func (p *run) unchangedFiles(ctx context.Context, saved component.Component) (component.Component, error) {
 	onHost := component.Component{Name: saved.Name}
 	for _, f := range saved.Files {
+		var isCurrent bool
+		var err error
 		if component.Classify(f.Path) == component.PodmanSecret {
-			isCurrent, err := p.secretIsCurrent(ctx, saved.Name, f)
-			if err != nil {
-				return onHost, err
-			}
-			if isCurrent {
-				onHost.Files = append(onHost.Files, f)
-			}
-			continue
-		}
-		target := p.targetPath(saved.Name, f.Path)
-		data, err := os.ReadFile(target)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
+			isCurrent, err = p.secretIsCurrent(ctx, saved.Name, f)
+		} else {
+			isCurrent, err = state.IsInstalled(p.targetDir(saved.Name, f.Path), f)
 		}
 		if err != nil {
 			return onHost, err
 		}
-		info, err := os.Lstat(target)
-		if err != nil {
-			return onHost, err
-		}
-		if info.Mode().Perm() == state.Mode(f) {
-			onHost.Files = append(onHost.Files, component.File{Path: f.Path, Exec: f.Exec, Data: data})
+		if isCurrent {
+			onHost.Files = append(onHost.Files, f)
 		}
 	}
 	return onHost, nil
