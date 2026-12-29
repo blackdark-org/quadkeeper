@@ -101,7 +101,7 @@ func TestJobsAreInstalledButNotRun(t *testing.T) {
 		"jobs/nightly.timer":     "[Timer]\nOnCalendar=daily\nUnit=other.service\n",
 		"jobs/inbox.service":     "[Service]\nExecStart=/bin/x\n",
 		"jobs/inbox.path":        "[Path]\nPathExists=/x\n",
-		"jobs/answer.service":    "[Service]\nExecStart=/bin/x\n",
+		"jobs/answer.service":    "[Service]\nType=oneshot\nExecStart=/bin/x\n",
 		"jobs/web.socket":        "[Socket]\nListenStream=1\nService=answer.service\n",
 	})
 	w.expectState("jobs", state.Unconfirmed, "")

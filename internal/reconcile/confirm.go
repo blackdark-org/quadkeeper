@@ -39,7 +39,7 @@ func (p *run) confirm(ctx context.Context) error {
 		if facts.Installed.Boot != p.boot {
 			return p.checkAgain(ctx, name)
 		}
-		units := managed(facts.Installed.Units)
+		units := checked(facts.Installed.Units)
 		statuses, health, err := p.observe(ctx, units)
 		if err != nil {
 			return err
@@ -77,12 +77,13 @@ func judgeLater(installed *state.Installation, units []component.Unit, statuses 
 		switch {
 		case s.Active == "failed":
 			return false, u.Name + " failed after it had started (" + s.Result + ")"
-		case s.Active == "inactive":
+		case s.Active == "inactive" && !u.OnDemand:
 			return false, u.Name + " stopped after it had started"
 		case s.Restarts > installed.Restarts[u.Name] || s.Sub == "auto-restart":
 			return false, u.Name + " crashed after it had started"
 		case h == host.Unhealthy:
 			return false, u.Name + " became unhealthy"
+		case s.Active == "inactive": // it waits for a connection
 		case s.Active != "active" || u.Healthcheck && h != host.Healthy:
 			ready = false
 		}

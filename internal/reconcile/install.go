@@ -200,7 +200,7 @@ func (p *run) restoreImages(ctx context.Context, saved component.Component, next
 // passed records the first check of the installed version.
 func (p *run) passed(ctx context.Context, facts *state.Component) error {
 	installed := facts.Installed
-	statuses, err := p.Systemd.Show(ctx, names(managed(installed.Units))...)
+	statuses, err := p.Systemd.Show(ctx, names(checked(installed.Units))...)
 	if err != nil {
 		return err
 	}

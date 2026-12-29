@@ -205,6 +205,16 @@ func (i *instance) waitFor(component, state string) {
 	i.Fatalf("%s is %q, want %q", component, i.status(component), state)
 }
 
+func freePort(t testing.TB) string {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	return port
+}
+
 // startRegistry serves the image in /image under every name and tag.
 func startRegistry(t testing.TB) (address string, stop func()) {
 	var index struct {

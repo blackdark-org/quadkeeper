@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -76,6 +77,67 @@ func TestInstallUpdateRemove(t *testing.T) {
 	i.expect("removed timer", i.property("e2e-job.timer", "LoadState")+i.property("e2e-job.timer", "ActiveState"), "not-foundinactive")
 	i.expect("volume and network of the removed component", i.command("podman", "volume", "ls", "-q", "--filter=name=e2e-data")+" "+i.command("podman", "network", "ls", "-q", "--filter=name=e2e-net"), "systemd-e2e-data systemd-e2e-net")
 	i.expect("new service", i.property("e2e-other.service", "ActiveState"), "active")
+}
+
+func TestServiceOfASocket(t *testing.T) {
+	i := newInstance(t)
+	// The program tells whether systemd handed it the socket.
+	service := func(command string) string {
+		return "[Service]\nExecStart=/bin/sh -c 'test \"$$LISTEN_FDS\" = 1 && " + command + "'\n"
+	}
+	listen := func(port string) string {
+		return "[Socket]\nListenStream=127.0.0.1:" + port + "\n[Install]\nWantedBy=sockets.target\n"
+	}
+	port := freePort(t)
+	files := map[string]string{
+		"app/component.toml":     quick,
+		"app/e2e-demand.service": service("true"),
+		"app/e2e-demand.socket":  listen(port),
+	}
+	i.commit(files)
+	i.waitFor("app", "ready") // although the program ends at once
+
+	files["app/e2e-demand.service"] = service("exec sleep 1000")
+	i.commit(files)
+	i.waitFor("app", "ready")
+	first := i.property("e2e-demand.service", "InvocationID")
+
+	files["app/e2e-demand.service"] = service("exec sleep 2000")
+	i.commit(files)
+	i.mustRun()
+	if i.property("e2e-demand.service", "InvocationID") == first {
+		t.Error("the running service was not updated")
+	}
+	i.waitFor("app", "ready")
+
+	port = freePort(t)
+	files["app/e2e-demand.socket"] = listen(port)
+	i.commit(files)
+	i.waitFor("app", "ready")
+	i.expect("the service of a changed socket", i.property("e2e-demand.service", "ActiveState"), "active")
+	i.expectContains("changed socket", i.property("e2e-demand.socket", "Listen"), port)
+
+	files["app/e2e-demand.service"] = service("exit 3")
+	files["app/e2e-demand.socket"] = listen(freePort(t))
+	i.commit(files)
+	i.waitFor("app", "rolled back")
+	i.expectContains("command after the rollback", i.property("e2e-demand.service", "ExecStart"), "sleep 2000")
+	i.expectContains("socket after the rollback", i.property("e2e-demand.socket", "Listen"), port)
+
+	// Once it is confirmed, it may stop, and a connection starts it again.
+	files["app/e2e-demand.service"] = service("sleep 1")
+	files["app/e2e-demand.socket"] = listen(port)
+	i.commit(files)
+	i.mustRun()
+	time.Sleep(1200 * time.Millisecond) // longer than the program runs after the first check
+	i.waitFor("app", "ready")
+	i.expect("service without connections", i.property("e2e-demand.service", "ActiveState"), "inactive")
+	connection, err := net.Dial("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	i.mustBeActive("e2e-demand.service")
 }
 
 func TestSecretsAndValidation(t *testing.T) {
