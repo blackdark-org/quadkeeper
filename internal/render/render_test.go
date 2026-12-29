@@ -89,6 +89,7 @@ func TestProblemsOfAComponent(t *testing.T) {
 		"link instead of values":   {map[string]string{"../../values/shared.toml": "link", "a.env.gotmpl": "{{.values.a}}"}, plain, "values/shared.toml: symbolic links"},
 		"path that leads out":      {map[string]string{"../../components/web/../x": ""}, plain, "leads out"},
 		"no files":                 {map[string]string{}, plain, "no such component"},
+		"name of a temporary file": {map[string]string{"conf/.quadkeeper-x/a": ""}, plain, "reserved"},
 		"reserved name":            {map[string]string{".podman-secrets/x": ""}, plain, "reserved"},
 		"restart_on without file":  {map[string]string{"a.container": "", "component.toml": "[restart_on]\n\"a.container\" = [\"nope\"]"}, plain, "no file nope"},
 	} {
@@ -145,12 +146,29 @@ func TestSOPS(t *testing.T) {
 	if got := web(t, files, Decrypt).Problem; !strings.Contains(got, "secrets/shared.yaml") {
 		t.Errorf("a file that someone changed was accepted: %q", got)
 	}
+	for name, change := range map[string][2]string{
+		"entry renamed":     {"port:", "door:"},
+		"plain value added": {"sops:", "added: hunter2-plain\nsops:"},
+		"type changed":      {"type:str]", "type:int]"},
+	} {
+		files["secrets/shared.yaml"] = strings.Replace(string(encrypted), change[0], change[1], 1)
+		if got := web(t, files, Decrypt).Problem; got != "a.env.gotmpl: secrets/shared.yaml: the file is damaged or was changed without SOPS" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
 
 	files["secrets/shared.yaml"] = string(encrypted)
 	if got, _ := web(t, files, Encrypted).File("a.env"); !strings.HasPrefix(string(got.Data), "ENC[") {
 		t.Errorf("got %q", got.Data)
 	}
+	t.Setenv("SOPS_AGE_KEY_FILE", "testdata/nope")
+	if got := web(t, files, Decrypt).Problem; !strings.Contains(got, "data key") {
+		t.Errorf("a missing key is not explained: %q", got)
+	}
 	files["secrets/shared.yaml"] = "paperless: {db_password: visible}\n"
+	if got := web(t, files, Decrypt).Problem; !strings.Contains(got, "not encrypted") {
+		t.Errorf("got %q", got)
+	}
 	if got := web(t, files, Encrypted).Problem; !strings.Contains(got, "not encrypted") {
 		t.Errorf("got %q", got)
 	}
@@ -159,13 +177,16 @@ func TestSOPS(t *testing.T) {
 func TestErrorsDoNotQuoteSecrets(t *testing.T) {
 	const secret = "hunter2"
 	for name, test := range map[string]struct{ secrets, template string }{
-		"not a table":       {secret, "{{.secrets.a}}"},
-		"list as a table":   {"a: [" + secret + "]", "{{.secrets.a.b}}"},
-		"text as a table":   {"a: " + secret, "{{.secrets.a.b}}"},
-		"text as an index":  {"a: " + secret, `{{index .secrets.a "x"}}`},
-		"wrong function":    {"a: " + secret, `{{join "," .secrets.a}}`},
-		"used as a key":     {"a: " + secret, `{{(index .values .secrets.a).x}}`},
-		"compared to a map": {"a: " + secret, `{{lt .secrets.a .values}}`},
+		"not a table":        {secret, "{{.secrets.a}}"},
+		"list as a table":    {"a: [" + secret + "]", "{{.secrets.a.b}}"},
+		"text as a table":    {"a: " + secret, "{{.secrets.a.b}}"},
+		"text as an index":   {"a: " + secret, `{{index .secrets.a "x"}}`},
+		"wrong function":     {"a: " + secret, `{{join "," .secrets.a}}`},
+		"used as a key":      {"a: " + secret, `{{(index .values .secrets.a).x}}`},
+		"compared to a map":  {"a: " + secret, `{{lt .secrets.a .values}}`},
+		"text as a list":     {"a: " + secret, "{{range .secrets.a}}{{end}}"},
+		"text like an error": {"a: " + secret, `{{range (printf "%s: map has no entry for key %q" .secrets.a "x")}}{{end}}`},
+		"list as a value":    {"a: [" + secret + "]", "{{if eq .secrets.a .secrets.a}}{{end}}"},
 	} {
 		c := web(t, map[string]string{"secrets/shared.yaml": test.secrets, "components/web/a.env.gotmpl": test.template}, plain)
 		if c.Problem == "" || strings.Contains(c.Problem, secret) {
