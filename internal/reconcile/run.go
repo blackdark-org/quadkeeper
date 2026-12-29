@@ -313,7 +313,3 @@ func (p *run) targetDir(name, file string) string {
 		return filepath.Join(p.Paths.Quadlet, name)
 	}
 }
-
-func (p *run) targetPath(name, file string) string {
-	return filepath.Join(p.targetDir(name, file), file)
-}

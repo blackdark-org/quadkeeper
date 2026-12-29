@@ -39,7 +39,7 @@ func (q Quadlet) Generate(ctx context.Context, dir, out string) (map[string]comp
 		}
 		unit, err := unitfile.Parse(text)
 		if err != nil {
-			return nil, err
+			continue // Podman copies some lines that systemd would not accept
 		}
 		if source, err := filepath.Rel(dir, unit.Last("Unit", "SourcePath")); err == nil {
 			units[source] = component.GeneratedUnit{Name: e.Name(), Text: text}

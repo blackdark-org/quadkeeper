@@ -21,33 +21,32 @@ func (p *run) validate(ctx context.Context, pending []component.Component) (map[
 		}
 		installed[name] = c
 	}
-	pending = slices.DeleteFunc(slices.Clone(pending), func(c component.Component) bool { return p.errs[c.Name] != nil })
-	for _, c := range pending {
-		reason, err := p.checkFiles(ctx, c, installed[c.Name])
-		if err != nil {
-			return nil, err
+	// An error in one component does not stop the others, see each.
+	checkEach := func(check func(c component.Component) (string, error)) error {
+		for _, c := range pending {
+			if p.errs[c.Name] != nil || reasons[c.Name] != "" {
+				continue
+			}
+			reason, err := check(c)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err != nil {
+				p.errs[c.Name] = fmt.Errorf("component %s: %w", c.Name, err)
+			} else if reason != "" {
+				reasons[c.Name] = reason
+			}
 		}
-		if reason != "" {
-			reasons[c.Name] = reason
-		}
+		return nil
 	}
-
+	if err := checkEach(func(c component.Component) (string, error) { return p.checkFiles(ctx, c, installed[c.Name]) }); err != nil {
+		return nil, err
+	}
+	pending = slices.DeleteFunc(slices.Clone(pending), func(c component.Component) bool { return p.errs[c.Name] != nil })
 	if err := p.checkTogether(ctx, pending, installed, reasons); err != nil {
 		return nil, err
 	}
-	for _, c := range pending {
-		if reasons[c.Name] != "" {
-			continue
-		}
-		reason, err := p.foreignUnit(ctx, c, p.units[c.Name])
-		if err != nil {
-			return nil, err
-		}
-		if reason != "" {
-			reasons[c.Name] = reason
-		}
-	}
-	return reasons, nil
+	return reasons, checkEach(func(c component.Component) (string, error) { return p.foreignUnit(ctx, c, p.units[c.Name]) })
 }
 
 // checkTogether adds to reasons what Podman and systemd find wrong when all components are in place, and sets p.units.

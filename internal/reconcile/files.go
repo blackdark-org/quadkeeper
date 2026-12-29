@@ -147,17 +147,59 @@ func (p *run) foreignFile(ctx context.Context, c component.Component) (string, e
 			}
 			continue
 		}
-		target := p.targetPath(c.Name, f.Path)
-		_, err := os.Lstat(target)
-		if errors.Is(err, fs.ErrNotExist) || err == nil && p.owned(facts, f.Path) {
-			continue
+		if foreign, err := p.inTheWay(c.Name, facts, f.Path); err != nil || foreign != "" {
+			return foreign, err
 		}
-		if err != nil {
-			return "", err
+	}
+	return "", nil
+}
+
+// inTheWay finds what keeps a file from being installed: a file in its place or in place of one of its directories, or a
+// directory in its place. What the component owns is not in the way, because it goes before the file is written.
+func (p *run) inTheWay(name string, facts *state.Component, file string) (string, error) {
+	root := p.targetDir(name, file)
+	isOwned := func(target string) bool {
+		relative, err := filepath.Rel(root, target)
+		return err == nil && p.targetDir(name, relative) == root && p.owned(facts, relative)
+	}
+	target := filepath.Join(root, file)
+	info, err := os.Lstat(target)
+	for errors.Is(err, syscall.ENOTDIR) {
+		target = filepath.Dir(target)
+		info, err = os.Lstat(target)
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil
+	case err != nil:
+		return "", err
+	case !info.IsDir():
+		if isOwned(target) {
+			return "", nil
 		}
 		return target, nil
 	}
-	return "", nil
+	foreign := ""
+	err = filepath.WalkDir(target, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		isForeign := !entry.IsDir() && !isOwned(path)
+		if entry.IsDir() {
+			// Nothing would delete a directory that is empty already.
+			content, err := os.ReadDir(path)
+			if err != nil {
+				return err
+			}
+			isForeign = len(content) == 0
+		}
+		if isForeign {
+			foreign = path
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return foreign, err
 }
 
 // foreignUnit finds a unit that already exists and did not come from quadkeeper, for example a Quadlet file elsewhere.

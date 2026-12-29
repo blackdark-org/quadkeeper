@@ -133,6 +133,8 @@ func (c Component) check() string {
 			return f.Path + ": this drop-in would apply to every component"
 		case path.Base(f.Path) == pinFile || kind == PodmanSecret || strings.Contains("/"+f.Path, "/"+ReservedPrefix):
 			return f.Path + ": the name is reserved"
+		case slices.ContainsFunc(c.Files, func(other File) bool { return strings.HasPrefix(other.Path, f.Path+"/") }):
+			return f.Path + ": the component also has a directory of this name"
 		}
 	}
 	return c.checkRestartOn()
