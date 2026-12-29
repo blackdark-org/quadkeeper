@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"path/filepath"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
 	"github.com/blackdark-org/quadkeeper/internal/state"
@@ -130,7 +129,7 @@ func (p *run) plan(ctx context.Context, name string, next *state.Installation) (
 	if c.saved, err = p.store.LoadVersion(name, next); err != nil {
 		return c, err
 	}
-	c.affected = c.saved.Affected(c.old, next.Units, facts.Settings.RestartOn, filepath.Join(p.Paths.Quadlet, name))
+	c.affected = c.saved.Affected(c.old, next.Units, facts.Settings.RestartOn, p.directoryNames(name))
 	// After a failed check, also a service that did not change may be the one that is stuck.
 	if facts.Installed != nil && !facts.Installed.Passed {
 		for _, u := range next.Units {

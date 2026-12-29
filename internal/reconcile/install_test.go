@@ -35,6 +35,8 @@ func TestRestartsOnlyWhatAChangeAffects(t *testing.T) {
 		"web/conf/nginx/a.conf": "1",
 		"web/confidential":      "1",
 		"web/tool.conf":         "1",
+		"web/home.conf":         "1",
+		"web/optional.env":      "1",
 	}
 	units := []string{"web.service", "web-pod.service", "worker.service", "tool.service"}
 	tests := map[string]struct {
@@ -50,13 +52,15 @@ func TestRestartsOnlyWhatAChangeAffects(t *testing.T) {
 		"a systemd drop-in":            {repo{"web/worker.service.d/x.conf": "[Service]\nNice=5\n"}, []string{"worker.service"}},
 		"a plain unit":                 {repo{"web/tool.service": "[Service]\nExecStart=/bin/tool2\n"}, []string{"tool.service"}},
 		"a file with an absolute path": {repo{"web/tool.conf": "2"}, []string{"tool.service"}},
+		"a file below %h":              {repo{"web/home.conf": "2"}, []string{"tool.service"}},
+		"an optional env file":         {repo{"web/optional.env": "2"}, []string{"tool.service"}},
 		"a pod and with it its member": {repo{"web/web.pod": "[Pod]\nPodName=x\n"}, []string{"web-pod.service", "web.service"}},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t)
-			base := base.with(repo{"web/tool.service": "[Service]\nExecStart=/bin/tool --config=" + w.quadletFile("web/tool.conf") + "\n"})
+			base := base.with(repo{"web/tool.service": "[Service]\nExecStart=/bin/tool --config=" + w.quadletFile("web/tool.conf") + " --home=%h/quadlet/quadkeeper/web/home.conf\nEnvironmentFile=-" + w.quadletFile("web/optional.env") + "\n"})
 			w.apply(base)
 			w.apply(base.with(test.change))
 			want := map[string]int{}

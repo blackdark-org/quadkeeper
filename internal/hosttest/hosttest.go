@@ -72,6 +72,7 @@ func New(t testing.TB) *Host {
 	root := t.TempDir()
 	return &Host{
 		Paths: host.Paths{
+			Home:    root,
 			Quadlet: filepath.Join(root, "quadlet/quadkeeper"),
 			Units:   filepath.Join(root, "units"),
 			State:   filepath.Join(root, "state"),

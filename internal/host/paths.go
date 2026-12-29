@@ -9,6 +9,8 @@ import (
 )
 
 type Paths struct {
+	// Home is what systemd puts in place of %h.
+	Home    string
 	Quadlet string
 	Units   string
 	State   string
@@ -30,6 +32,7 @@ func Current() (User, Paths, error) {
 	}
 	if u.Uid == "0" {
 		return User{u.Username, true}, Paths{
+			Home:    u.HomeDir,
 			Quadlet: "/etc/containers/systemd/quadkeeper",
 			Units:   "/etc/systemd/system",
 			State:   "/var/lib/quadkeeper",
@@ -50,6 +53,7 @@ func Current() (User, Paths, error) {
 		return User{}, Paths{}, fmt.Errorf("user %s has no runtime directory; turn on lingering with: loginctl enable-linger %s", u.Username, u.Username)
 	}
 	return User{u.Username, false}, Paths{
+		Home:    u.HomeDir,
 		Quadlet: filepath.Join(u.HomeDir, ".config/containers/systemd/quadkeeper"),
 		Units:   filepath.Join(u.HomeDir, ".config/systemd/user"),
 		State:   filepath.Join(u.HomeDir, ".local/state/quadkeeper"),

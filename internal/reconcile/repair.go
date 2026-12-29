@@ -3,7 +3,6 @@ package reconcile
 import (
 	"context"
 	"maps"
-	"path/filepath"
 	"slices"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
@@ -72,7 +71,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 
 	affected := map[string]bool{}
 	if changed {
-		affected = saved.Affected(onHost, facts.Installed.Units, facts.Settings.RestartOn, filepath.Join(p.Paths.Quadlet, name))
+		affected = saved.Affected(onHost, facts.Installed.Units, facts.Settings.RestartOn, p.directoryNames(name))
 	}
 	for _, unit := range facts.Restarting {
 		affected[unit] = true
