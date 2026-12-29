@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -112,10 +113,8 @@ func LoadOptional(path string) (Settings, error) {
 }
 
 func (s Settings) check() error {
-	if address, err := url.Parse(s.Repository); err == nil && address.User != nil {
-		if _, hasPassword := address.User.Password(); hasPassword {
-			return errors.New("repository contains a password; put it into the file that git.password_file names")
-		}
+	if err := checkAddress(s.Repository); err != nil {
+		return err
 	}
 	for key, file := range map[string]string{
 		"git.password_file": s.Git.PasswordFile, "git.ssh_key_file": s.Git.SSHKeyFile, "git.known_hosts_file": s.Git.KnownHostsFile,
@@ -131,6 +130,30 @@ func (s Settings) check() error {
 	}
 	if s.Serve.Interval.Duration < time.Second {
 		return errors.New("serve.interval has to be at least one second")
+	}
+	return nil
+}
+
+// checkAddress refuses addresses that can contain a credential, because errors quote the address. For the same reason it
+// does not quote it itself. Only a complete URL can contain one, not the short form git@host:path or a local path.
+func checkAddress(repository string) error {
+	scheme, _, _ := strings.Cut(strings.ToLower(repository), ":")
+	isHTTP := scheme == "http" || scheme == "https"
+	if !isHTTP && !strings.Contains(repository, "://") {
+		return nil
+	}
+	address, err := url.Parse(repository)
+	if err != nil {
+		return errors.New("repository is not a valid address; if it contains a password, put that into the file that git.password_file names")
+	}
+	_, hasPassword := address.User.Password()
+	switch {
+	case hasPassword || isHTTP && address.User != nil:
+		return errors.New("repository contains a password or user name; put them into git.username and the file that git.password_file names")
+	case isHTTP && strings.Contains(repository, "@"): // a password with a slash or a hash sign ends the host too early
+		return errors.New("repository contains an @; if it belongs to a password, put that into the file that git.password_file names, otherwise write %40")
+	case isHTTP && address.RawQuery != "":
+		return errors.New("repository contains a query, which can hold a token; put that into the file that git.password_file names")
 	}
 	return nil
 }
