@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.2](https://github.com/blackdark-org/quadkeeper/compare/v0.3.1...v0.3.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* accept Podman secrets of others with spaces in their names (@BlackDark) ([0490918](https://github.com/blackdark-org/quadkeeper/commit/04909185c99f9ec4831283b52f44f7fe9515b62592cc0237e837092d983882e7))
+* accept volumes on Podman 6 (@BlackDark) ([9a8c95d](https://github.com/blackdark-org/quadkeeper/commit/9a8c95d9c5fad3a95b02149595ff62f2a0935941d79081d484bdbc496bf093fe)), refs [#5](https://github.com/blackdark-org/quadkeeper/issues/5)
+* close directories that existed before the first run to other users (@BlackDark) ([fc4b89d](https://github.com/blackdark-org/quadkeeper/commit/fc4b89d2d243e258e3bfcd72f6b6dd3af30cfffeb38fc747dc6148166e6c08f5))
+* delete staging files of a killed run at the start of the next one (@BlackDark) ([2258caa](https://github.com/blackdark-org/quadkeeper/commit/2258caab15c190316d58972e8bc7ad83074b00507f6a5cc9cd0c2dc07f37e8bd))
+* expand %h in the download options of .image files (@BlackDark) ([e7dd824](https://github.com/blackdark-org/quadkeeper/commit/e7dd82401843c499c353b13c00515961b9ef8b882bfee7a654d96575d5682296))
+* keep file changes inside the component's directory (@BlackDark) ([d18ede1](https://github.com/blackdark-org/quadkeeper/commit/d18ede1d3c75108add1f669db29b2b01b8eb333e31839e1e716df4a4f3a5bc95))
+* keep secret values out of errors about templates and SOPS files (@BlackDark) ([2889670](https://github.com/blackdark-org/quadkeeper/commit/288967081f47e163e097e655410e7276cdecd163691a52018b77cc57d3ffe200))
+* keep units with an [Install] section enabled (@BlackDark) ([d2905f1](https://github.com/blackdark-org/quadkeeper/commit/d2905f170a08e46e4e9d570ca07108701b860282b0f0d47396e9f9b785010095))
+* let one component's error or changed file type not stop the others (@BlackDark) ([a7f25ca](https://github.com/blackdark-org/quadkeeper/commit/a7f25ca6023ab5ac8c7d3f517ac559fe3fa9fdde861f6c5c9c1e6b252949a35d))
+* refuse every repository address that can contain a credential (@BlackDark) ([117ce42](https://github.com/blackdark-org/quadkeeper/commit/117ce428080b7803dd4800a8e24b93318273349f953c27593e72ea14a40326bf))
+* refuse Quadlet files with a path as the name of their service (@BlackDark) ([93cdae4](https://github.com/blackdark-org/quadkeeper/commit/93cdae44cb903a3da78791772736167e37b429bd06321c765ca52f2aa8567e37))
+* report a component name that history does not know (@BlackDark) ([55912b9](https://github.com/blackdark-org/quadkeeper/commit/55912b99a04f82c741cbadfa995955b662e707adc87d8371820447adc893f25e))
+* restart services after changes to files they name with %h or a leading - (@BlackDark) ([d3c3439](https://github.com/blackdark-org/quadkeeper/commit/d3c3439a847ad2d15d1088f906c06a7bf65ae2a7e412b04823008030ef0083d6))
+* use the download options of every container that shares an image (@BlackDark) ([5b8a38d](https://github.com/blackdark-org/quadkeeper/commit/5b8a38d7df5055f0ec594e99dd44ecd662ffb7d8845954df1598f35ae6dea676))
+
 ## [0.3.1](https://github.com/blackdark-org/quadkeeper/compare/v0.3.0...v0.3.1) (2026-12-29)
 
 
