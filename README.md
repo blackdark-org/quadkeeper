@@ -19,7 +19,7 @@ One binary per host, rootless or root. No Kubernetes, no central server.
 
 Podman Quadlet runs containers as systemd services, but getting changes from Git onto a host and recovering from a bad update is up to you.
 
-- **Bad updates undo themselves**: a service that crashes or turns unhealthy goes back to the last version that worked.
+- **Bad updates undo themselves**: a service that crashes or turns unhealthy before its update is confirmed goes back to the last version that worked.
 - **One failure stays small**: other services on the host still get their updates.
 - **Your files stay normal**: plain Quadlet files and systemd timers, with templates only where you want them.
 - **You see what happened**: status per component, a history, notifications through Apprise, and Prometheus metrics with a Grafana dashboard and alert rules.
