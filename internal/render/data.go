@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"strings"
 	"text/template"
 
@@ -115,9 +116,29 @@ func (d data) render(target, text string) ([]byte, error) {
 		return nil, d.secretsErr
 	case d.valuesErr != nil && strings.Contains(err.Error(), `no entry for key "values"`):
 		return nil, d.valuesErr
+	case d.secretsErr == nil && !isUnit:
+		return nil, withoutValues(err)
 	default:
 		return nil, err
 	}
+}
+
+var (
+	// Up to the first > there is only text of the template itself. A value could look like the rest of the message.
+	missingKey   = regexp.MustCompile(`^[^<]*<[^<>]*>: map has no entry for key "\w+"$`)
+	templateLine = regexp.MustCompile(`^template: .*?:(\d+):`)
+)
+
+// withoutValues keeps an error of a template that could use secrets only if it is known not to quote a value.
+func withoutValues(err error) error {
+	if missingKey.MatchString(err.Error()) {
+		return err
+	}
+	line := "?"
+	if match := templateLine.FindStringSubmatch(err.Error()); match != nil {
+		line = match[1]
+	}
+	return fmt.Errorf("line %s of the template does not work with its values; the reason is not shown, because it can contain a secret", line)
 }
 
 // secret returns the value for a key such as "paperless.db_password".
