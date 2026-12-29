@@ -59,11 +59,6 @@ func (p *run) ownsUnit(name string) bool {
 	return false
 }
 
-// changedNetworks returns the networks of old that have to go before next can be started.
-func changedNetworks(old, next component.Component) []string {
-	return slices.DeleteFunc(next.ChangedResources(old), func(file string) bool { return !component.IsNetwork(file) })
-}
-
 // noteDisplaced remembers what runs in other components, because deleting a network may stop some of it.
 func (p *run) noteDisplaced(ctx context.Context, name string) error {
 	facts := p.state.Components[name]

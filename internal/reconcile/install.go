@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
 	"github.com/blackdark-org/quadkeeper/internal/state"
@@ -61,25 +62,22 @@ func (p *run) download(ctx context.Context, image component.Image, next *state.I
 			break
 		}
 	}
+	exists := false
 	if component.HasDigest(reference) || image.LocalOnly {
-		exists, err := p.Podman.Exists(ctx, reference)
-		if err != nil {
+		var err error
+		if exists, err = p.Podman.Exists(ctx, reference); err != nil {
 			return err
 		}
-		if !exists && image.LocalOnly {
-			return errors.New("it is not on the host and Pull=never forbids the download")
-		}
-		if exists {
-			return p.recordDigest(ctx, image, reference, next)
+	}
+	switch {
+	case exists:
+	case image.LocalOnly:
+		return errors.New("it is not on the host and Pull=never forbids the download")
+	default:
+		if err := p.Podman.Pull(ctx, image, reference); err != nil {
+			return err
 		}
 	}
-	if err := p.Podman.Pull(ctx, image, reference); err != nil {
-		return err
-	}
-	return p.recordDigest(ctx, image, reference, next)
-}
-
-func (p *run) recordDigest(ctx context.Context, image component.Image, reference string, next *state.Installation) error {
 	local, err := p.Podman.Inspect(ctx, reference)
 	next.Images[image.Reference] = local.Digest
 	return err
@@ -136,7 +134,7 @@ func (p *run) plan(ctx context.Context, name string, next *state.Installation) (
 			c.affected[u.Name] = true
 		}
 	}
-	c.networks = changedNetworks(c.old, c.saved)
+	c.networks = slices.DeleteFunc(c.saved.ChangedResources(c.old), func(file string) bool { return !component.IsNetwork(file) })
 	if len(c.networks) > 0 {
 		if err := p.noteDisplaced(ctx, name); err != nil {
 			return c, err

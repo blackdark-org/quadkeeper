@@ -216,11 +216,6 @@ func (c Component) Confirmed() bool {
 
 // Owned returns every version that may still have files on the host or be needed for a rollback.
 func (c Component) Owned() []*Installation {
-	var owned []*Installation
-	for _, i := range []*Installation{c.Installed, c.LastGood, c.Changing} {
-		if i != nil {
-			owned = append(owned, i)
-		}
-	}
-	return owned
+	all := []*Installation{c.Installed, c.LastGood, c.Changing}
+	return slices.DeleteFunc(all, func(i *Installation) bool { return i == nil })
 }

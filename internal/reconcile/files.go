@@ -10,7 +10,6 @@ import (
 	"syscall"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
-	"github.com/blackdark-org/quadkeeper/internal/host"
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
@@ -39,11 +38,12 @@ func (p *run) retire(ctx context.Context, name string, old *state.Installation, 
 			disable = append(disable, u.Name)
 		}
 	}
-	loaded, err := p.loaded(ctx, append(slices.Clone(gone), disable...))
+	statuses, err := p.Systemd.Show(ctx, append(slices.Clone(gone), disable...)...)
 	if err != nil {
 		return err
 	}
-	isLoaded := func(u string) bool { return loaded[u] }
+	// An interrupted run can leave units that are recorded but not on the host.
+	isLoaded := func(u string) bool { return statuses[u].Load != "not-found" || statuses[u].Active != "inactive" }
 	if err := p.Systemd.Stop(ctx, filter(gone, isLoaded)...); err != nil {
 		return err
 	}
@@ -72,19 +72,6 @@ func (p *run) resetFailed(ctx context.Context, units []string) error {
 		return err
 	}
 	return p.Systemd.ResetFailed(ctx, filter(units, func(u string) bool { return statuses[u].Active != "inactive" })...)
-}
-
-// loaded tells which units systemd knows. An interrupted run can leave units that are recorded but not on the host.
-func (p *run) loaded(ctx context.Context, units []string) (map[string]bool, error) {
-	statuses, err := p.Systemd.Show(ctx, units...)
-	if err != nil {
-		return nil, err
-	}
-	loaded := map[string]bool{}
-	for unit, status := range statuses {
-		loaded[unit] = status.Load != "not-found" || status.Active != "inactive"
-	}
-	return loaded, nil
 }
 
 func (p *run) deleteFile(ctx context.Context, name, file string) error {
@@ -219,18 +206,14 @@ func (p *run) foreignUnit(ctx context.Context, c component.Component, units []co
 		return "", err
 	}
 	for _, name := range fresh {
-		if s := statuses[name]; s.File != "" || s.Load == "masked" {
-			return describeForeign(name, s), nil
+		switch s := statuses[name]; {
+		case s.Load == "masked":
+			return name + " is masked", nil
+		case s.File != "":
+			return name + " already exists: " + s.File, nil
 		}
 	}
 	return "", nil
-}
-
-func describeForeign(name string, s host.UnitStatus) string {
-	if s.Load == "masked" {
-		return name + " is masked"
-	}
-	return name + " already exists: " + s.File
 }
 
 func filter(items []string, keep func(string) bool) []string {

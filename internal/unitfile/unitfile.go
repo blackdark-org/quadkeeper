@@ -3,6 +3,7 @@ package unitfile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -54,12 +55,7 @@ func isComment(line string) bool {
 }
 
 func (f File) HasSection(section string) bool {
-	for _, e := range f {
-		if e.Section == section {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(f, func(e Entry) bool { return e.Section == section })
 }
 
 // Last returns the value that counts for a key that takes one value.

@@ -141,16 +141,9 @@ func (h *Host) DeleteSecret(ctx context.Context, name string) error {
 	return nil
 }
 
-func (h *Host) Exists(_ context.Context, reference string) (bool, error) {
-	if h.Local[reference] != "" {
-		return true, nil
-	}
-	for name, digest := range h.Local {
-		if pin(name, digest) == reference {
-			return true, nil
-		}
-	}
-	return false, nil
+func (h *Host) Exists(ctx context.Context, reference string) (bool, error) {
+	_, err := h.Inspect(ctx, reference)
+	return err == nil, nil
 }
 
 func (h *Host) Pull(ctx context.Context, _ component.Image, reference string) error {

@@ -28,8 +28,8 @@ func (p *run) repair(ctx context.Context) error {
 			return nil
 		}
 		var down []string
-		for _, u := range managed(facts.Installed.Units) {
-			if statuses[u.Name].Down() {
+		for _, u := range facts.Installed.Units {
+			if u.Run && statuses[u.Name].Down() {
 				down = append(down, u.Name)
 			}
 		}
