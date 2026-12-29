@@ -83,6 +83,7 @@ func TestProblemsOfAComponent(t *testing.T) {
 		"podman secret is a table": {map[string]string{"component.toml": "podman_secrets = {a = \"table\"}"}, plain, "not a single value"},
 		"empty podman secret":      {map[string]string{"component.toml": "podman_secrets = {a = \"empty\"}"}, plain, "0 bytes"},
 		"template and plain file":  {map[string]string{"a.env.gotmpl": "", "a.env": ""}, plain, "also has a.env"},
+		"file and directory":       {map[string]string{"a.gotmpl": "", "a/b": ""}, plain, "also has a directory"},
 		"template for settings":    {map[string]string{"component.toml.gotmpl": ""}, plain, "cannot be a template"},
 		"symbolic link":            {map[string]string{"a": "link"}, plain, "a: symbolic links"},
 		"link instead of values":   {map[string]string{"../../values/shared.toml": "link", "a.env.gotmpl": "{{.values.a}}"}, plain, "values/shared.toml: symbolic links"},

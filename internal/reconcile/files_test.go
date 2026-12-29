@@ -3,8 +3,11 @@ package reconcile_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
 // mounted lets the container write to a directory that also holds files from Git.
@@ -56,4 +59,83 @@ func TestWhatReplacesAFileIsReplacedByIt(t *testing.T) {
 			w.expectFile(file, "from git")
 		})
 	}
+}
+
+func TestErrorInTheCheckOfOneComponentDoesNotStopTheOthers(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.apply(mounted)
+	conf := w.quadletFile("web/data/conf")
+	w.must(os.RemoveAll(conf))
+	w.must(os.Symlink("conf", conf)) // a link to itself
+
+	err := w.try(mounted.with(repo{"web/data/conf/app.conf": "new", "db/db.container": container("db:1")}), options{})
+
+	if err == nil || !strings.Contains(err.Error(), "component web") {
+		t.Errorf("got %v", err)
+	}
+	w.expectState("db", state.Unconfirmed, "")
+}
+
+func TestFileAndDirectoryReplaceEachOther(t *testing.T) {
+	t.Parallel()
+	base := repo{"web/web.container": container("app:1", "Volume=./conf:/conf")}
+	file, directory := base.with(repo{"web/conf": "x"}), base.with(repo{"web/conf/a/b": "y"})
+	for name, change := range map[string]struct {
+		from, to repo
+		path     string
+	}{
+		"file to directory": {file, directory, "conf/a/b"},
+		"directory to file": {directory, file, "conf"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for n := 0; ; n++ {
+				w := newWorld(t)
+				w.apply(change.from)
+				w.killAt(n)
+				finished := w.tryKilled(change.to)
+				w.killAt(-1)
+				w.apply(change.to)
+				w.expectState("web", state.Unconfirmed, "")
+				w.expectFile(w.quadletFile("web/"+change.path), change.to["web/"+change.path])
+				if finished {
+					return
+				}
+			}
+		})
+	}
+}
+
+func TestWhatIsInTheWayOfAFileStays(t *testing.T) {
+	t.Parallel()
+	base := repo{"web/web.container": container("app:1")}
+	for name, test := range map[string]struct {
+		wanted  string
+		prepare func(conf string) error
+	}{
+		"file instead of a directory": {"web/conf/a", func(conf string) error { return os.WriteFile(conf, nil, 0o600) }},
+		"empty directory":             {"web/conf", func(conf string) error { return os.Mkdir(conf, 0o700) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			w.apply(base)
+			conf := w.quadletFile("web/conf")
+			w.must(test.prepare(conf))
+			w.apply(base.with(repo{test.wanted: "x"}))
+			w.expectState("web", state.Pending, conf+" already exists")
+		})
+	}
+}
+
+func TestRemovalLeavesAFileInPlaceOfADirectory(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.apply(mounted)
+	conf := w.quadletFile("web/data/conf")
+	w.must(os.RemoveAll(conf))
+	w.must(os.WriteFile(conf, []byte("of the user"), 0o600))
+	w.apply(repo{"db/db.container": container("db:1")})
+	w.expectFile(conf, "of the user")
 }
