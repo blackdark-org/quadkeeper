@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,6 +111,9 @@ func (r *Runner) Run(ctx context.Context, source Source, options Options) error 
 
 	begin := r.Now()
 	p := &run{Runner: r, store: state.Store{Dir: r.Paths.State}, errs: map[string]error{}}
+	if err := os.RemoveAll(p.staging()); err != nil { // a killed run can leave secret values there
+		return err
+	}
 	if p.state, err = p.store.Load(r.User); err != nil {
 		return err
 	}
@@ -304,6 +308,8 @@ func (p *run) removeComponent(ctx context.Context, name string) error {
 	p.log(name, "removed")
 	return nil
 }
+
+func (p *run) staging() string { return filepath.Join(p.Paths.Runtime, "staging") }
 
 // targetDir returns the directory that the path of a file is relative to on the host.
 func (p *run) targetDir(name, file string) string {

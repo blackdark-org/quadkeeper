@@ -297,7 +297,11 @@ func TestFilesAreProtectedButReadableInContainers(t *testing.T) {
 	}
 
 	w.must(os.Chmod(w.quadletFile("web/conf/a"), 0o600))
+	w.must(os.Mkdir(filepath.Join(w.host.Paths.Runtime, "staging"), 0o700)) // left by a killed run
 	w.apply(r)
+	if w.exists(filepath.Join(w.host.Paths.Runtime, "staging")) {
+		t.Error("staging files of an earlier run are left")
+	}
 	if info, err := os.Stat(w.quadletFile("web/conf/a")); err != nil || info.Mode().Perm() != 0o644 {
 		t.Errorf("a changed mode was not repaired: %v, %v", info.Mode().Perm(), err)
 	}

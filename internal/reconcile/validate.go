@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
@@ -57,7 +56,7 @@ func (p *run) checkTogether(ctx context.Context, pending []component.Component, 
 	if err != nil {
 		return err
 	}
-	check := checker{quadlet: p.Quadlet, dir: filepath.Join(p.Paths.Runtime, "staging"), others: others}
+	check := checker{quadlet: p.Quadlet, dir: p.staging(), others: others}
 	for {
 		var candidates, stage []component.Component
 		for name := range p.state.Components {
