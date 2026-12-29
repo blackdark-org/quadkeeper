@@ -182,7 +182,7 @@ func newRunner(log io.Writer) (*reconcile.Runner, error) {
 	}
 	return &reconcile.Runner{
 		Systemd: host.Systemd{User: user},
-		Podman:  host.Podman{},
+		Podman:  host.Podman{Home: paths.Home},
 		Quadlet: host.Quadlet{User: user},
 		Paths:   paths,
 		User:    user.Name,

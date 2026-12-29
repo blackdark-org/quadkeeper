@@ -12,7 +12,10 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/component"
 )
 
-type Podman struct{}
+type Podman struct {
+	// Home is what systemd puts in place of %h.
+	Home string
+}
 
 // Entries of an .image file that matter for the download, and the matching option of podman pull.
 var pullOptions = map[string]string{
@@ -31,17 +34,22 @@ func (Podman) Exists(ctx context.Context, reference string) (bool, error) {
 // pullTimeout is enough for a large image on a slow line.
 const pullTimeout = time.Hour
 
-func (Podman) Pull(ctx context.Context, image component.Image, reference string) error {
-	args := []string{"pull", "--quiet"}
-	for _, e := range image.Options {
-		if option, ok := pullOptions[e.Key]; ok && e.Section == "Image" && e.Value != "" {
-			args = append(args, option+"="+e.Value)
-		}
-	}
+func (p Podman) Pull(ctx context.Context, image component.Image, reference string) error {
 	ctx, cancel := withTimeout(ctx, pullTimeout)
 	defer cancel()
-	_, err := run(ctx, nil, "podman", append(args, "--", reference)...)
+	_, err := run(ctx, nil, "podman", p.pullArguments(image, reference)...)
 	return err
+}
+
+func (p Podman) pullArguments(image component.Image, reference string) []string {
+	args := []string{"pull", "--quiet"}
+	specifiers := strings.NewReplacer("%%", "%", "%h", p.Home)
+	for _, e := range image.Options {
+		if option, ok := pullOptions[e.Key]; ok && e.Section == "Image" && e.Value != "" {
+			args = append(args, option+"="+specifiers.Replace(e.Value))
+		}
+	}
+	return append(args, "--", reference)
 }
 
 type Image struct {
