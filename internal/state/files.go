@@ -15,8 +15,13 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/component"
 )
 
-// PrivateDir creates dir so that only the user can enter it.
-func PrivateDir(dir string) error { return os.MkdirAll(dir, 0o700) }
+// PrivateDir makes sure that dir exists and that only the user can enter it.
+func PrivateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.Chmod(dir, 0o700)
+}
 
 // openRoot fails for everything but a directory. The slash makes the kernel check that before it opens a named pipe, which
 // would wait for a writer.
