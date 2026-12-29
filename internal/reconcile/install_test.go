@@ -199,6 +199,28 @@ func TestUnitsWithInstallSectionFollowTheirChanges(t *testing.T) {
 	}
 }
 
+func TestUnitWithInstallSectionStaysEnabled(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	const install = "\n[Install]\nWantedBy=default.target\n"
+	job := repo{"web/job.service": "[Service]\nExecStart=/bin/job" + install}
+	w.apply(job.with(repo{"web/job.timer": "[Timer]\nOnCalendar=daily" + install}))
+	w.host.BeforeChange = func(name string) {
+		if name == "disable job.service" {
+			t.Error("disabled together with its timer")
+		}
+	}
+	w.apply(job)
+	w.host.BeforeChange = nil
+
+	w.must(w.host.Disable(t.Context(), "job.service"))
+	w.apply(job)
+	if !w.host.Enabled("job.service") {
+		t.Error("not enabled again after someone disabled it")
+	}
+	w.expectStarts(map[string]int{"job.service": 1})
+}
+
 func TestBrokenUpdateIsNotMistakenForTheOldService(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

@@ -20,6 +20,8 @@ type UnitStatus struct {
 	Restarts int
 	// Queued is true while systemd still has to act on the unit.
 	Queued bool
+	// Disabled is true for a unit with an [Install] section that is not enabled.
+	Disabled bool
 	// File is where the unit comes from. For Quadlet it is the Quadlet file.
 	File string
 }
@@ -82,7 +84,7 @@ func (s Systemd) Show(ctx context.Context, units ...string) (map[string]UnitStat
 	if len(units) == 0 {
 		return nil, nil
 	}
-	args := []string{"show", "--property=LoadState,ActiveState,SubState,Result,InvocationID,NRestarts,Job,FragmentPath,SourcePath", "--"}
+	args := []string{"show", "--property=LoadState,ActiveState,SubState,Result,InvocationID,NRestarts,Job,UnitFileState,FragmentPath,SourcePath", "--"}
 	out, err := s.systemctl(ctx, append(args, units...)...)
 	if err != nil {
 		return nil, err
@@ -116,6 +118,8 @@ func parseShow(text string, units []string) (map[string]UnitStatus, error) {
 				status.Restarts, _ = strconv.Atoi(value) // empty for units without processes
 			case "Job":
 				status.Queued = value != "" && value != "0"
+			case "UnitFileState":
+				status.Disabled = value == "disabled"
 			case "FragmentPath":
 				if status.File == "" {
 					status.File = value

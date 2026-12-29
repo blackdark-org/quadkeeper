@@ -58,6 +58,10 @@ func TestInstallUpdateRemove(t *testing.T) {
 	i.mustRun()
 	i.expect("web after a run without changes", i.property("e2e-web.service", "InvocationID"), web)
 
+	i.command("systemctl", i.user("disable", "e2e-job.timer")...)
+	i.mustRun()
+	i.expect("timer that was disabled by hand", i.property("e2e-job.timer", "UnitFileState"), "enabled")
+
 	files["app/conf/a/b"] = "two"
 	i.commit(files)
 	i.mustRun()
