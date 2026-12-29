@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/blackdark-org/quadkeeper/compare/v0.3.0...v0.3.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* point out unit files that are not managed (@BlackDark) ([7ca5e9a](https://github.com/blackdark-org/quadkeeper/commit/7ca5e9a7e7b92d6f4714e9de5ce69406b671f2463b4d4520f718a7efd16634af))
+* update and check services that a socket starts (@BlackDark) ([45e8f7e](https://github.com/blackdark-org/quadkeeper/commit/45e8f7ef004258d3777839d0479d26b2f1131f8e244ec68e6b5457c2895049dc))
+
 ## [0.3.0](https://github.com/blackdark-org/quadkeeper/compare/v0.2.0...v0.3.0) (2026-12-28)
 
 
