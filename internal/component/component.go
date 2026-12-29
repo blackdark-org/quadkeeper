@@ -59,7 +59,7 @@ const maxSecretSize = 512000
 
 var (
 	quadletTypes     = []string{".container", ".pod", ".network", ".volume", ".image"}
-	unsupportedTypes = []string{".build", ".kube"}
+	unsupportedTypes = []string{".build", ".kube", ".artifact"}
 	plainTypes       = []string{".service", ".timer", ".socket", ".path", ".target", ".mount", ".automount", ".slice"}
 	validName        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
@@ -169,6 +169,17 @@ func Classify(p string) Kind {
 		return Plain
 	}
 	return Config
+}
+
+// MisplacedUnits returns files that look like systemd units but are installed as config files.
+func (c Component) MisplacedUnits() []string {
+	return slices.DeleteFunc(c.Paths(), func(p string) bool {
+		ext := path.Ext(p)
+		if unit, isDropIn := strings.CutSuffix(path.Base(path.Dir(p)), ".d"); isDropIn && ext == ".conf" {
+			ext = path.Ext(unit)
+		}
+		return Classify(p) != Config || ext != ".swap" && !slices.Contains(plainTypes, ext)
+	})
 }
 
 func (c Component) File(p string) (File, bool) {

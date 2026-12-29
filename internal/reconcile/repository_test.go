@@ -15,13 +15,17 @@ func TestCheckRepository(t *testing.T) {
 	t.Parallel()
 	var tree gitrepo.Tree
 	for path, text := range map[string]string{
-		"hosts.toml":                        "[hosts.a.users.root]\ncomponents = [\"good\", \"bad\", \"net\"]\n[hosts.b.users.apps]\ncomponents = [\"good\", \"same\", \"gone\"]\n",
-		"components/good/web.container":     container("app:1"),
-		"components/good/checked.container": container("app:1", "HealthCmd=x"),
-		"components/good/tool.service":      "[Service]\nExecStart=/missing/tool\n",
-		"components/bad/bad.container":      "[Container]\nNope=1\n",
-		"components/net/a.container":        container("app:1", "HealthCmd=x", "Network=elsewhere.network"),
-		"components/same/web.container":     container("app:1", "HealthCmd=x"),
+		"hosts.toml":                             "[hosts.a.users.root]\ncomponents = [\"good\", \"bad\", \"net\"]\n[hosts.b.users.apps]\ncomponents = [\"good\", \"same\", \"gone\"]\n",
+		"components/good/web.container":          container("app:1"),
+		"components/good/checked.container":      container("app:1", "HealthCmd=x"),
+		"components/good/tool.service":           "[Service]\nExecStart=/missing/tool\n",
+		"components/good/avahi/http.service":     "<service-group/>\n",
+		"components/good/sub/x.service.d/a.conf": "[Service]\n",
+		"components/good/conf/app.conf":          "",
+		"components/good/y.swap":                 "[Swap]\n",
+		"components/bad/bad.container":           "[Container]\nNope=1\n",
+		"components/net/a.container":             container("app:1", "HealthCmd=x", "Network=elsewhere.network"),
+		"components/same/web.container":          container("app:1", "HealthCmd=x"),
 	} {
 		tree.Files = append(tree.Files, gitrepo.File{Path: path, Data: []byte(text)})
 	}
@@ -43,6 +47,9 @@ func TestCheckRepository(t *testing.T) {
 		"a/root net true elsewhere.network is not in the repository; i",
 		"a/root good true tool.service: Command /missing/tool is not ex",
 		"a/root bad false bad.container: unsupported key 'Nope'",
+		"a/root good true avahi/http.service is treated as a config fil",
+		"a/root good true sub/x.service.d/a.conf is treated as a config",
+		"a/root good true y.swap is treated as a config file; quadkeepe",
 		"a/root good true web.container has no HealthCmd; unless its im",
 		"b/apps gone false hosts.toml lists it, but components has no su",
 		"b/apps good false web.container also exists in component same",
