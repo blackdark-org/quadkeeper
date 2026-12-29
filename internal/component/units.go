@@ -15,8 +15,12 @@ type Unit struct {
 	// Source is the file in the component that defines it.
 	Source string `json:"source"`
 	Name   string `json:"name"`
-	// Run is false for jobs, which only their trigger starts, and for image units.
+	// Run is false for jobs, which only their trigger starts, for services on demand and for image units.
 	Run bool `json:"run"`
+	// OnDemand is true for services that a socket starts when someone connects, and that may stop again.
+	OnDemand bool `json:"on_demand,omitempty"`
+	// Activates is the service that a socket starts.
+	Activates string `json:"activates,omitempty"`
 	// Enable is true for plain units with an [Install] section. Quadlet's generator handles its own.
 	Enable bool `json:"enable,omitempty"`
 	// Healthcheck is true for containers that Podman checks, by the unit or by the image.
@@ -31,6 +35,25 @@ func (u Unit) Settles() bool {
 	return !u.Healthcheck && slices.Contains([]string{".container", ".pod", ".service"}, path.Ext(u.Source))
 }
 
+// IsChecked is true for services whose health decides about a version.
+func (u Unit) IsChecked() bool { return u.Run || u.OnDemand }
+
+// WithSockets adds to picked the service of every socket in it, and the other sockets of these services: systemd refuses
+// to start a socket while its service runs, so they have to be restarted together.
+func WithSockets(units []Unit, picked map[string]bool) {
+	services := map[string]bool{}
+	for _, u := range units {
+		if u.Activates != "" && picked[u.Name] {
+			services[u.Activates] = true
+		}
+	}
+	for _, u := range units {
+		if services[u.Name] || services[u.Activates] {
+			picked[u.Name] = true
+		}
+	}
+}
+
 // Generated maps the path of each Quadlet file to the unit Podman generated from it.
 type Generated map[string]GeneratedUnit
 
@@ -42,7 +65,7 @@ type GeneratedUnit struct {
 // Units lists all units of the component, given what Podman generated from its Quadlet files.
 func (c Component) Units(generated Generated) ([]Unit, error) {
 	var units []Unit
-	triggered := map[string]bool{}
+	triggered, activated, installs := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, f := range c.Files {
 		kind := Classify(f.Path)
 		if kind != Quadlet && kind != Plain {
@@ -56,19 +79,28 @@ func (c Component) Units(generated Generated) ([]Unit, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Path, err)
 		}
-		if target := triggers(name, merged); target != "" {
+		target, isSocket := triggers(name, merged), path.Ext(name) == ".socket"
+		if isSocket {
+			activated[target] = true
+		} else {
 			triggered[target] = true
+			target = ""
 		}
+		installs[name] = merged.HasSection("Install")
 		units = append(units, Unit{
-			Source: f.Path,
-			Name:   name,
-			Run:    merged.Last("Service", "Type") != "oneshot" || slices.Contains([]string{".network", ".volume"}, path.Ext(f.Path)),
-			Enable: kind == Plain && merged.HasSection("Install"),
+			Source:    f.Path,
+			Name:      name,
+			Run:       merged.Last("Service", "Type") != "oneshot" || slices.Contains([]string{".network", ".volume"}, path.Ext(f.Path)),
+			Enable:    kind == Plain && installs[name],
+			Activates: target,
 		})
 	}
-	for i := range units {
-		if triggered[units[i].Name] || units[i].IsImage() {
+	for i, u := range units {
+		switch {
+		case triggered[u.Name] || u.IsImage():
 			units[i].Run = false
+		case activated[u.Name] && u.Run && !installs[u.Name]:
+			units[i].Run, units[i].OnDemand = false, true
 		}
 	}
 	return units, nil
@@ -92,6 +124,7 @@ func (c Component) merge(text []byte, dropInDir string) (unitfile.File, error) {
 	return merged, nil
 }
 
+// triggers returns the unit that a timer, path or socket starts. A socket with Accept= starts instances of a template.
 func triggers(name string, unit unitfile.File) string {
 	ext := path.Ext(name)
 	explicit := ""
@@ -101,6 +134,9 @@ func triggers(name string, unit unitfile.File) string {
 	case ".path":
 		explicit = unit.Last("Path", "Unit")
 	case ".socket":
+		if slices.Contains([]string{"1", "yes", "y", "true", "t", "on"}, strings.ToLower(unit.Last("Socket", "Accept"))) {
+			return ""
+		}
 		explicit = unit.Last("Socket", "Service")
 	default:
 		return ""
@@ -142,6 +178,7 @@ func (c Component) Affected(old Component, units []Unit, restartOn map[string][]
 			affected[u.Name] = true
 		}
 	}
+	WithSockets(units, affected)
 	return affected
 }
 

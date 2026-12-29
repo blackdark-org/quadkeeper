@@ -55,6 +55,10 @@ type Behaviour struct {
 	RestartLimit int
 	// StopTakes is how long the process ignores the signal to stop.
 	StopTakes time.Duration
+	// ExitsAfter ends the process without an error that long after its start.
+	ExitsAfter time.Duration
+	// NeverStarts makes systemd skip the start, as a failed Condition= does.
+	NeverStarts bool
 	// CrashesDuringBoot is how often the process crashes at first after a reboot.
 	CrashesDuringBoot int
 	// Health is the result of the healthcheck, available HealthAfter the start.
@@ -91,6 +95,28 @@ func (h *Host) Active(name string) bool {
 	return h.unit(name).Active == "active"
 }
 func (h *Host) Enabled(name string) bool { return h.enabled[name] }
+
+// Connect is a client that connects to a socket, which starts its service.
+func (h *Host) Connect(socket string) {
+	name := h.activates(socket)
+	if u := h.unit(name); h.Active(socket) && u.Down() && u.Load == "loaded" {
+		h.launch(name, u, h.clock)
+	}
+}
+
+// activates returns the service that a socket starts, or nothing for other units.
+func (h *Host) activates(name string) string {
+	base, isSocket := strings.CutSuffix(name, ".socket")
+	if !isSocket || strings.Contains(h.unit(name).text, "Accept=yes\n") {
+		return ""
+	}
+	for line := range strings.Lines(h.unit(name).text) {
+		if service, ok := strings.CutPrefix(strings.TrimSpace(line), "Service="); ok {
+			return service
+		}
+	}
+	return base + ".service"
+}
 
 // Running returns the unit text that the current process was started with.
 func (h *Host) Running(name string) string { return h.unit(name).running }

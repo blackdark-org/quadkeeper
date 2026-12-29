@@ -79,9 +79,12 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 	if len(down) > 0 {
 		p.log(name, "starting stopped services", "services", down)
 	}
-	touched := slices.DeleteFunc(slices.Clone(facts.Installed.Units), func(u component.Unit) bool {
-		return !affected[u.Name] && !slices.Contains(down, u.Name)
-	})
+	concerned := maps.Clone(affected)
+	for _, unit := range down {
+		concerned[unit] = true
+	}
+	component.WithSockets(facts.Installed.Units, concerned)
+	touched := slices.DeleteFunc(slices.Clone(facts.Installed.Units), func(u component.Unit) bool { return !concerned[u.Name] })
 	reason, err := p.start(ctx, launch{units: touched, affected: affected, settings: facts.Settings})
 	if err != nil {
 		return err

@@ -15,13 +15,16 @@ func (p *run) waitsFor(ctx context.Context, facts *state.Component) (string, err
 		if dependency == nil || dependency.Installed == nil {
 			return "it depends on " + name + ", which is not installed", nil
 		}
-		units := managed(dependency.Installed.Units)
+		units := checked(dependency.Installed.Units)
 		statuses, health, err := p.observe(ctx, units)
 		if err != nil {
 			return "", err
 		}
 		for _, u := range units {
-			if statuses[u.Name].Active != "active" {
+			switch active := statuses[u.Name].Active; {
+			case u.OnDemand && active == "failed":
+				return "it depends on " + name + ", and " + u.Name + " failed", nil
+			case u.Run && active != "active":
 				return "it depends on " + name + ", and " + u.Name + " is not running", nil
 			}
 			if health[u.Name] == host.Unhealthy {

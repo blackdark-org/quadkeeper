@@ -1,6 +1,7 @@
 package hosttest
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -158,6 +159,14 @@ const (
 )
 
 func (h *Host) launch(name string, u *unit, at time.Time) {
+	if service := h.activates(name); service != "" && h.unit(service).Active != "inactive" && h.unit(service).Active != "failed" {
+		u.Active, u.Sub = "inactive", "dead" // systemd: "Socket service already active, refusing."
+		return
+	}
+	if h.behaviourOf(u.text).NeverStarts {
+		u.Active, u.Sub, u.Result = "inactive", "dead", "success"
+		return
+	}
 	u.recent = slices.DeleteFunc(u.recent, func(t time.Time) bool { return at.Sub(t) >= startLimitInterval })
 	if len(u.recent) >= startLimitBurst {
 		u.Active, u.Sub, u.Result = "failed", "failed", "start-limit-hit"
@@ -214,6 +223,9 @@ func (h *Host) advance(name string, u *unit) {
 			crashes, after = true, 0
 		}
 		switch {
+		case isRunning && b.ExitsAfter > 0 && !h.clock.Before(u.since.Add(b.ExitsAfter)):
+			u.Active, u.Sub, u.Result = "inactive", "dead", "success"
+			return
 		case isRunning && crashes && !h.clock.Before(u.since.Add(after)):
 			u.since = u.since.Add(after)
 			u.Active, u.Sub, u.Result = "activating", "auto-restart", "exit-code"
@@ -239,10 +251,17 @@ func (h *Host) advance(name string, u *unit) {
 // Reboot starts everything anew, as a restart of the machine does.
 func (h *Host) Reboot() {
 	_ = os.RemoveAll(h.Paths.Runtime)
+	running := map[string]bool{}
 	for name, u := range h.units {
-		wasRunning := u.Active == "active" || u.Active == "activating"
+		running[name] = u.Load == "loaded" && (u.Active == "active" || u.Active == "activating")
 		u.Active, u.Sub, u.Queued, u.Restarts, u.Invocation, u.recent = "inactive", "dead", false, 0, "", nil
-		if wasRunning && u.Load == "loaded" {
+	}
+	// Sockets come first, as systemd orders them.
+	names := slices.SortedFunc(maps.Keys(h.units), func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(h.activates(b)), 0)-cmp.Compare(len(h.activates(a)), 0), cmp.Compare(a, b))
+	})
+	for _, name := range names {
+		if u := h.units[name]; running[name] {
 			h.launch(name, u, h.clock)
 			u.bootCrashes = h.behaviour(u).CrashesDuringBoot
 		}

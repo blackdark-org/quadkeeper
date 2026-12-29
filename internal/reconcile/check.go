@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -51,24 +52,31 @@ func (p *run) start(ctx context.Context, l launch) (string, error) {
 		if u.Enable && l.affected[u.Name] {
 			enable = append(enable, u.Name)
 		}
-		if u.Run {
-			c.units = append(c.units, u)
-		}
 	}
 	if err := p.Systemd.Enable(ctx, enable...); err != nil {
 		return refusal(ctx, err)
 	}
+	units := socketsFirst(checked(l.units))
 	var err error
-	if c.before, err = p.Systemd.Show(ctx, names(c.units)...); err != nil {
+	if c.before, err = p.Systemd.Show(ctx, names(units)...); err != nil {
 		return "", err
 	}
-	for _, name := range names(c.units) {
-		switch s := c.before[name]; {
+	stopped, err := p.stopForSockets(ctx, units, c.before, l.affected)
+	if err != nil {
+		return "", err
+	}
+	for _, u := range units {
+		s := c.before[u.Name]
+		if u.OnDemand && s.Active == "inactive" && !l.affected[u.Name] {
+			continue // it waits for a connection
+		}
+		c.units = append(c.units, u)
+		switch {
 		// systemctl restarts one unit after the other. A restart would interrupt what an earlier unit has just pulled in.
-		case s.Down():
-			start = append(start, name)
-		case l.affected[name]:
-			restart = append(restart, name)
+		case s.Down() || stopped[u.Name]:
+			start = append(start, u.Name)
+		case l.affected[u.Name]:
+			restart = append(restart, u.Name)
 		}
 	}
 	c.started = append(slices.Clone(restart), start...)
@@ -85,6 +93,26 @@ func (p *run) start(ctx context.Context, l launch) (string, error) {
 		return "", err
 	}
 	return p.wait(ctx, c)
+}
+
+// stopForSockets stops running services that keep one of their sockets from starting, together with all their sockets.
+func (p *run) stopForSockets(ctx context.Context, units []component.Unit, before map[string]host.UnitStatus, affected map[string]bool) (map[string]bool, error) {
+	stopped := map[string]bool{}
+	for _, u := range units {
+		service, isKnown := before[u.Activates]
+		if isKnown && !service.Down() && (affected[u.Name] || before[u.Name].Down()) {
+			stopped[u.Name] = true
+		}
+	}
+	component.WithSockets(units, stopped)
+	return stopped, p.Systemd.Stop(ctx, filter(names(units), func(name string) bool { return stopped[name] })...)
+}
+
+// socketsFirst makes systemd stop sockets before a connection can start their service again, and start them before it.
+func socketsFirst(units []component.Unit) []component.Unit {
+	sorted := slices.Clone(units)
+	slices.SortStableFunc(sorted, func(a, b component.Unit) int { return cmp.Compare(b.Activates, "") - cmp.Compare(a.Activates, "") })
+	return sorted
 }
 
 // refusal turns the error of a command into a failed check, unless the command failed because the run was told to stop.
@@ -111,15 +139,22 @@ func (p *run) startOthers(ctx context.Context, units []string) error {
 // the RestartSec of the next version, so systemd could start that version before quadkeeper does, and its restart
 // counter would then speak against the next version. It returns why a unit did not stop.
 func (p *run) stopUnstable(ctx context.Context, installed *state.Installation, units []component.Unit, affected map[string]bool) (string, error) {
-	statuses, err := p.Systemd.Show(ctx, names(managed(units))...)
+	units = socketsFirst(checked(units))
+	statuses, err := p.Systemd.Show(ctx, names(units)...)
 	if err != nil {
 		return "", err
 	}
-	unstable := filter(names(managed(units)), func(name string) bool {
+	isUnstable := func(name string) bool {
 		s := statuses[name]
 		isSteady := s.Active == "active" && installed != nil && installed.Passed && s.Restarts == installed.Restarts[name]
 		return affected[name] && !isSteady && !s.Down()
-	})
+	}
+	var unstable []string
+	for _, u := range units {
+		if isUnstable(u.Name) || isUnstable(u.Activates) {
+			unstable = append(unstable, u.Name)
+		}
+	}
 	if err := p.Systemd.QueueStop(ctx, unstable...); err != nil {
 		return "", err
 	}
@@ -198,12 +233,15 @@ func (c check) judge(u component.Unit, s host.UnitStatus, health host.Health, no
 		return false, "" // stopped by a restart that is still under way
 	case s.Active == "failed":
 		return false, "failed (" + s.Result + ")"
-	case s.Active == "inactive" && !s.Queued:
-		return false, "did not keep running"
 	case health == host.Unhealthy:
 		return false, "is unhealthy"
 	case u.Settles() && !c.afterBoot && (restarts > 0 || s.Sub == "auto-restart"):
 		return false, "stopped and was restarted by systemd"
+	case s.Active == "inactive" && !s.Queued:
+		if u.OnDemand && s.Result == "success" {
+			return true, ""
+		}
+		return false, "did not keep running"
 	case s.Active != "active":
 		delete(c.upSince, u.Name)
 		return false, ""
@@ -240,6 +278,12 @@ func names(units []component.Unit) []string {
 	return names
 }
 
+// checked returns the units whose health decides about a version.
+func checked(units []component.Unit) []component.Unit {
+	return slices.DeleteFunc(slices.Clone(units), func(u component.Unit) bool { return !u.IsChecked() })
+}
+
+// managed returns the units that always have to run.
 func managed(units []component.Unit) []component.Unit {
 	return slices.DeleteFunc(slices.Clone(units), func(u component.Unit) bool { return !u.Run })
 }

@@ -29,7 +29,7 @@ func (p *run) remove(ctx context.Context, name string, facts *state.Component) e
 // Changed units are disabled as well, so that no link of their old [Install] section stays.
 func (p *run) retire(ctx context.Context, name string, old *state.Installation, next state.Installation, changed map[string]bool) error {
 	var gone, disable []string
-	for _, u := range old.Units {
+	for _, u := range socketsFirst(old.Units) {
 		if !slices.ContainsFunc(next.Units, func(n component.Unit) bool { return n.Name == u.Name }) {
 			gone = append(gone, u.Name)
 		}

@@ -84,6 +84,8 @@ A service restarts when its own unit or one of its secrets changes, or when a fi
 
 Services are started without waiting for systemd (`--no-block`), and quadkeeper polls their state. A blocking start of a `Notify=healthy` container returns only after systemd's own timeout. The check begins once the unit has a new `InvocationID`; until then, systemd and Podman still describe the old container. `timeout` starts when the old processes are gone, so a broken version that stops slowly does not use up the time of the rollback. systemd kills them after the unit's `TimeoutStopSec`; quadkeeper gives up after 10 minutes. The wait ends early when a unit fails. Units are reset before a start, because systemd refuses the sixth start of a unit within 10 seconds, and a crash loop followed by a rollback gets there quickly.
 
+systemd refuses to start a socket while its service runs. When a `.socket` file changes, quadkeeper therefore stops all sockets of the service and the service itself, and starts the sockets first. When only the service changes, the socket stays open and connections wait in it.
+
 A service that is crashing, or that belongs to a version that failed, is stopped before systemd reloads. Otherwise systemd applies the `RestartSec` of the new files to the restart it was already waiting for. It can then start the new version just before quadkeeper does, and that restart would count as a crash of the new version.
 
 What does not run is started, not restarted. `systemctl` hands over one unit after the other, and a restart of a network would interrupt the start that its container has just caused. A unit that has failed while systemd still has a job for it is not judged yet.
@@ -130,13 +132,16 @@ The state file is written to a temporary file, synced and renamed. If it cannot 
 |---|---|---|
 | Has a healthcheck | its unit is active and Podman reports it healthy | Podman reports it unhealthy, its unit fails, or `timeout` passes |
 | Has no healthcheck | its unit is active and stays up for `settle` | systemd restarts it, its unit fails, or `timeout` passes |
+| Service of a socket | as above, or it stops without an error | as above |
 | One-shot job | it is installed; the job is not run | |
 | Network or volume unit | it is active | its unit fails |
-| Timer | it is active | its unit fails |
+| Timer, path or socket | it is active | its unit fails |
 
-A one-shot job is a plain service or a container with `Type=oneshot`, or any service that a timer, path or socket of its component starts. So a backup container with a timer does not run when it is installed. Quadlet also generates one-shot units for networks and volumes; those are started like any other service.
+A one-shot job is a plain service or a container with `Type=oneshot`, or any service that a timer or path of its component starts. So a backup container with a timer does not run when it is installed. A one-shot service with an `[Install]` section but no timer first runs at the next boot. Quadlet also generates one-shot units for networks and volumes; those are started like any other service.
 
 The unit generated from an `.image` file is not treated as a service: quadkeeper never starts, restarts or checks it, and only reads the file for its image reference and download options. systemd still starts it when a volume needs it.
+
+**Services of a socket.** A service that a `.socket` file of its component starts is on demand: it runs when someone connects and may stop again. quadkeeper starts it once after an update that affects it, also when it was not running, because otherwise nobody would know whether the new version works. So it has to be able to start without a waiting connection. After that, only a failure or bad health counts against it, not that it stopped. With an `[Install]` section it is meant to run all the time and is treated like any other service. A socket with `Accept=yes` needs a template unit, which is not supported.
 
 `settle` is 5 seconds and `timeout` 5 minutes, unless the component sets them. A unit that waits for its next automatic restart is not active. Checking only the restart counter misses this case, because it still shows 0 while systemd waits out `RestartSec`.
 
@@ -319,7 +324,7 @@ Edited or deleted files are restored, and services that are not running are star
 
 - Suspended components are left alone, and so are components whose installed version did not pass its check. That covers every held component.
 - A service of an unconfirmed version that was stopped by hand before the run has already led to a rejection in step 5. One that stopped during the run, because an update of another component took it down, is started and checked again.
-- One-shot jobs are never started. Only their timers are.
+- One-shot jobs are never started. Only their timers are. The same goes for services of a socket.
 - The files are compared with the saved copy on every run. A run that is killed after restoring a file still restarts the services that use it in the next run.
 - For a confirmed version, starting a stopped service does not change the state of its component. `status` shows whether it runs.
 - Plain units with an `[Install]` section are enabled without being started by that, and disabled again when they are removed.
