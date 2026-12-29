@@ -2,7 +2,11 @@ package host
 
 import (
 	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/blackdark-org/quadkeeper/internal/component"
+	"github.com/blackdark-org/quadkeeper/internal/unitfile"
 )
 
 // The inputs are output of Podman 5.8.11 and systemd 259.
@@ -71,6 +75,18 @@ func TestMatchDigest(t *testing.T) {
 				t.Errorf("got %q, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestPullArguments(t *testing.T) {
+	image := component.Image{Options: unitfile.File{
+		{Section: "Image", Key: "Image", Value: "b.example/app:1"},
+		{Section: "Image", Key: "AuthFile", Value: "%h/auth.json"},
+		{Section: "Image", Key: "Creds", Value: "me:100%%h"},
+	}}
+	got := Podman{Home: "/home/apps"}.pullArguments(image, "b.example/app:1")
+	if want := []string{"pull", "--quiet", "--authfile=/home/apps/auth.json", "--creds=me:100%h", "--", "b.example/app:1"}; !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
 	}
 }
 
