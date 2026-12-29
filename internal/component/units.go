@@ -148,8 +148,8 @@ func triggers(name string, unit unitfile.File) string {
 }
 
 // Affected returns the names of units that have to restart when the component changes from old to c.
-// restartOn names further files for some units, and dir is the absolute directory its config files are installed to.
-func (c Component) Affected(old Component, units []Unit, restartOn map[string][]string, dir string) map[string]bool {
+// restartOn names further files for some units, and dirs are the names units can use for the directory of its config files.
+func (c Component) Affected(old Component, units []Unit, restartOn map[string][]string, dirs []string) map[string]bool {
 	changed := map[string]bool{}
 	for _, f := range c.Files {
 		if before, ok := old.File(f.Path); !ok || before.Exec != f.Exec || string(before.Data) != string(f.Data) {
@@ -165,7 +165,7 @@ func (c Component) Affected(old Component, units []Unit, restartOn map[string][]
 	affected := map[string]bool{}
 	pods := map[string]bool{}
 	for _, u := range units {
-		if c.unitChanged(u, changed, restartOn[u.Source], dir) {
+		if c.unitChanged(u, changed, restartOn[u.Source], dirs) {
 			affected[u.Name] = true
 			if path.Ext(u.Source) == ".pod" {
 				pods[path.Base(u.Source)] = true
@@ -182,7 +182,7 @@ func (c Component) Affected(old Component, units []Unit, restartOn map[string][]
 	return affected
 }
 
-func (c Component) unitChanged(u Unit, changed map[string]bool, restartOn []string, dir string) bool {
+func (c Component) unitChanged(u Unit, changed map[string]bool, restartOn []string, dirs []string) bool {
 	var text strings.Builder
 	for p := range changed {
 		if belongsTo(p, u) || slices.ContainsFunc(restartOn, func(listed string) bool { return contains(listed, p) }) {
@@ -199,7 +199,7 @@ func (c Component) unitChanged(u Unit, changed map[string]bool, restartOn []stri
 	for p := range changed {
 		switch Classify(p) {
 		case Config:
-			if references(words, p, dir) {
+			if references(words, p, dirs) {
 				return true
 			}
 		case PodmanSecret:
@@ -227,16 +227,12 @@ func belongsTo(p string, u Unit) bool {
 
 var referenceSeparators = regexp.MustCompile(`[\s:=,"']+`)
 
-func references(words []string, file, dir string) bool {
+func references(words []string, file string, dirs []string) bool {
 	for _, word := range words {
-		if relative, ok := strings.CutPrefix(word, "."); ok && (relative == "" || relative[0] == '/') {
-			if contains(path.Clean("./"+relative), file) {
-				return true
-			}
-			continue
-		}
-		if relative, ok := strings.CutPrefix(word, dir); ok && (relative == "" || relative[0] == '/') {
-			if contains(path.Clean("./"+relative), file) {
+		word = strings.TrimPrefix(word, "-") // marks a file that may be missing
+		for _, dir := range append([]string{"."}, dirs...) {
+			relative, ok := strings.CutPrefix(word, dir)
+			if ok && (relative == "" || relative[0] == '/') && contains(path.Clean("./"+relative), file) {
 				return true
 			}
 		}

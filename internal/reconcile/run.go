@@ -9,6 +9,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
@@ -312,4 +313,14 @@ func (p *run) targetDir(name, file string) string {
 	default:
 		return filepath.Join(p.Paths.Quadlet, name)
 	}
+}
+
+// directoryNames returns what a unit can call the directory of a component.
+func (p *run) directoryNames(name string) []string {
+	dir := filepath.Join(p.Paths.Quadlet, name)
+	names := []string{dir}
+	if relative, ok := strings.CutPrefix(dir, p.Paths.Home+"/"); ok {
+		names = append(names, "%h/"+relative)
+	}
+	return names
 }
