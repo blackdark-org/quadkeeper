@@ -282,8 +282,3 @@ func names(units []component.Unit) []string {
 func checked(units []component.Unit) []component.Unit {
 	return slices.DeleteFunc(slices.Clone(units), func(u component.Unit) bool { return !u.IsChecked() })
 }
-
-// managed returns the units that always have to run.
-func managed(units []component.Unit) []component.Unit {
-	return slices.DeleteFunc(slices.Clone(units), func(u component.Unit) bool { return !u.Run })
-}

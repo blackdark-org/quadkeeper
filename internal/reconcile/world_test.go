@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,23 +21,14 @@ import (
 type repo map[string]string
 
 func (r repo) with(changes repo) repo {
-	next := repo{}
-	for p, content := range r {
-		next[p] = content
-	}
-	for p, content := range changes {
-		next[p] = content
-	}
+	next := maps.Clone(r)
+	maps.Copy(next, changes)
 	return next
 }
 
 func (r repo) without(prefix string) repo {
-	next := repo{}
-	for p, content := range r {
-		if !strings.HasPrefix(p, prefix) {
-			next[p] = content
-		}
-	}
+	next := maps.Clone(r)
+	maps.DeleteFunc(next, func(p, _ string) bool { return strings.HasPrefix(p, prefix) })
 	return next
 }
 
