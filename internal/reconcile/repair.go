@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/blackdark-org/quadkeeper/internal/component"
+	"github.com/blackdark-org/quadkeeper/internal/host"
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
@@ -15,7 +16,7 @@ func (p *run) repair(ctx context.Context) error {
 	var units []component.Unit
 	for _, name := range p.active() {
 		if facts := p.state.Components[name]; facts.Installed != nil {
-			units = append(units, managed(facts.Installed.Units)...)
+			units = append(units, facts.Installed.Units...)
 		}
 	}
 	statuses, err := p.Systemd.Show(ctx, names(units)...)
@@ -33,8 +34,25 @@ func (p *run) repair(ctx context.Context) error {
 				down = append(down, u.Name)
 			}
 		}
-		return p.repairComponent(ctx, name, down)
+		if err := p.repairComponent(ctx, name, down); err != nil {
+			return err
+		}
+		return p.enable(ctx, name, facts.Installed.Units, statuses) // after the files, which say for which target
 	})
+}
+
+func (p *run) enable(ctx context.Context, name string, units []component.Unit, statuses map[string]host.UnitStatus) error {
+	var disabled []string
+	for _, u := range units {
+		if u.Enable && statuses[u.Name].Disabled {
+			disabled = append(disabled, u.Name)
+		}
+	}
+	if len(disabled) == 0 {
+		return nil
+	}
+	p.log(name, "enabling disabled units", "units", disabled)
+	return p.Systemd.Enable(ctx, disabled...)
 }
 
 func (p *run) repairComponent(ctx context.Context, name string, down []string) error {

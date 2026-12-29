@@ -31,10 +31,11 @@ func (p *run) remove(ctx context.Context, name string, facts *state.Component) e
 func (p *run) retire(ctx context.Context, name string, old *state.Installation, next state.Installation, changed map[string]bool) error {
 	var gone, disable []string
 	for _, u := range socketsFirst(old.Units) {
-		if !slices.ContainsFunc(next.Units, func(n component.Unit) bool { return n.Name == u.Name }) {
+		i := slices.IndexFunc(next.Units, func(n component.Unit) bool { return n.Name == u.Name })
+		if i < 0 {
 			gone = append(gone, u.Name)
 		}
-		if u.Enable && (changed[u.Name] || !slices.Contains(next.Units, u)) {
+		if u.Enable && (changed[u.Name] || i < 0 || !next.Units[i].Enable) {
 			disable = append(disable, u.Name)
 		}
 	}

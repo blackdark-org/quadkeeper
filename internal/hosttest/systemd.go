@@ -336,7 +336,9 @@ func (h *Host) Show(_ context.Context, names ...string) (map[string]host.UnitSta
 		if !u.Queued {
 			h.advance(name, u)
 		}
-		statuses[name] = u.UnitStatus
+		status := u.UnitStatus
+		status.Disabled = !h.enabled[name] && filepath.Dir(u.File) == h.Paths.Units && strings.Contains(u.text, "[Install]")
+		statuses[name] = status
 	}
 	// In a fixed order, so that a test that depends on the order fails every time.
 	for _, name := range slices.Sorted(maps.Keys(h.units)) {

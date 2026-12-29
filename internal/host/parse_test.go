@@ -13,6 +13,7 @@ ActiveState=deactivating
 SubState=stop-sigterm
 NRestarts=3
 Job=412
+UnitFileState=disabled
 FragmentPath=/run/systemd/generator/web.service
 SourcePath=/etc/containers/systemd/quadkeeper/web/web.container
 InvocationID=5a1f
@@ -27,7 +28,7 @@ InvocationID=
 `
 	got, err := parseShow(text, []string{"web.service", "nope.service"})
 	want := map[string]UnitStatus{
-		"web.service": {Load: "loaded", Active: "deactivating", Sub: "stop-sigterm", Result: "success", Invocation: "5a1f", Restarts: 3, Queued: true,
+		"web.service": {Load: "loaded", Active: "deactivating", Sub: "stop-sigterm", Result: "success", Invocation: "5a1f", Restarts: 3, Queued: true, Disabled: true,
 			File: "/etc/containers/systemd/quadkeeper/web/web.container"},
 		"nope.service": {Load: "not-found", Active: "inactive", Sub: "dead"},
 	}

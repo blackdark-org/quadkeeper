@@ -330,7 +330,7 @@ Edited or deleted files are restored, and services that are not running are star
 - One-shot jobs are never started. Only their timers are. The same goes for services of a socket.
 - The files are compared with the saved copy on every run. A run that is killed after restoring a file still restarts the services that use it in the next run.
 - For a confirmed version, starting a stopped service does not change the state of its component. `status` shows whether it runs.
-- Plain units with an `[Install]` section are enabled without being started by that, and disabled again when they are removed.
+- Plain units with an `[Install]` section are enabled without being started by that, and enabled again when someone disabled them. They are disabled when they are removed.
 - `suspend <component>` stops all changes to a component until `resume`. `status` keeps showing it.
 
 ## Observability
