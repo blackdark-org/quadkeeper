@@ -13,11 +13,11 @@ import (
 type Image struct {
 	// Reference is what the unit names, with a tag or a digest.
 	Reference string
-	// Options are the entries of the .image file that say how to download it.
+	// Options are the entries of the .image files that say how to download it.
 	Options unitfile.File
 	// Containers are the paths of the .container files that use it.
 	Containers []string
-	// LocalOnly is set when a container forbids downloads.
+	// LocalOnly is set when all of them forbid downloads.
 	LocalOnly bool
 }
 
@@ -46,6 +46,9 @@ func (c Component) Images(all []Component) ([]Image, error) {
 		if i < 0 {
 			images = append(images, image)
 			i = len(images) - 1
+		} else {
+			images[i].Options = slices.Concat(images[i].Options, image.Options)
+			images[i].LocalOnly = images[i].LocalOnly && image.LocalOnly
 		}
 		images[i].Containers = append(images[i].Containers, f.Path)
 	}
