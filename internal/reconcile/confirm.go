@@ -8,7 +8,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// finishInterrupted repeats what a killed run was doing.
 func (p *run) finishInterrupted(ctx context.Context) error {
 	return p.each(ctx, func(name string, facts *state.Component) error {
 		switch {
@@ -30,7 +29,6 @@ func (p *run) finishInterrupted(ctx context.Context) error {
 	})
 }
 
-// confirm decides about installed versions that only passed their first check.
 func (p *run) confirm(ctx context.Context) error {
 	return p.each(ctx, func(name string, facts *state.Component) error {
 		if facts.Installed == nil || !facts.Installed.Passed || facts.Confirmed() {
@@ -57,7 +55,6 @@ func (p *run) confirm(ctx context.Context) error {
 	})
 }
 
-// checkAgain repeats the first check after the services were started for another reason than an update.
 func (p *run) checkAgain(ctx context.Context, name string) error {
 	facts := p.state.Components[name]
 	reason, err := p.start(ctx, launch{units: facts.Installed.Units, settings: facts.Settings, afterBoot: true})

@@ -25,7 +25,6 @@ func (p *run) remove(ctx context.Context, name string, facts *state.Component) e
 	return p.Systemd.Reload(ctx)
 }
 
-// retire stops the units and deletes the files of old that next does not have.
 // Changed units are disabled as well, so that no link of their old [Install] section stays.
 func (p *run) retire(ctx context.Context, name string, old *state.Installation, next state.Installation, changed map[string]bool) error {
 	var gone, disable []string
@@ -120,7 +119,6 @@ func (p *run) writeFiles(ctx context.Context, c component.Component) error {
 	return state.InstallFiles(p.Paths.Units, inUnits)
 }
 
-// owned tells whether a file on the host was put there for this component.
 func (p *run) owned(facts *state.Component, file string) bool {
 	return slices.ContainsFunc(facts.Owned(), func(i *state.Installation) bool { return slices.Contains(i.Files, file) })
 }
@@ -142,8 +140,6 @@ func (p *run) foreignFile(ctx context.Context, c component.Component) (string, e
 	return "", nil
 }
 
-// inTheWay finds what keeps a file from being installed: a file in its place or in place of one of its directories, or a
-// directory in its place. What the component owns is not in the way, because it goes before the file is written.
 func (p *run) inTheWay(name string, facts *state.Component, file string) (string, error) {
 	root := p.targetDir(name, file)
 	isOwned := func(target string) bool {
@@ -190,7 +186,6 @@ func (p *run) inTheWay(name string, facts *state.Component, file string) (string
 	return foreign, err
 }
 
-// foreignUnit finds a unit that already exists and did not come from quadkeeper, for example a Quadlet file elsewhere.
 func (p *run) foreignUnit(ctx context.Context, c component.Component, units []component.Unit) (string, error) {
 	facts := p.state.Components[c.Name]
 	var fresh []string

@@ -1,4 +1,3 @@
-// Package render turns a repository into the components of one instance.
 package render
 
 import (
@@ -24,10 +23,8 @@ const (
 	templateSuffix = ".gotmpl"
 )
 
-// Paths are the parts of a repository that quadkeeper reads.
 var Paths = []string{hostsFile, valuesDir, secretsDir, componentsDir}
 
-// Instance names a user on a host.
 type Instance struct{ Host, User string }
 
 func (i Instance) String() string { return i.Host + "/" + i.User }
@@ -84,13 +81,10 @@ func Load(tree gitrepo.Tree) (Repository, error) {
 	return r, nil
 }
 
-// Instances returns all instances the repository describes, in a fixed order.
 func (r Repository) Instances() []Instance {
 	return slices.SortedFunc(maps.Keys(r.instances), func(a, b Instance) int { return strings.Compare(a.String(), b.String()) })
 }
 
-// Components renders the components of an instance. Mistakes that concern one component end up in its Problem.
-// read turns the content of a secrets file into plain YAML.
 func (r Repository) Components(instance Instance, read func([]byte) ([]byte, error)) ([]component.Component, error) {
 	names, ok := r.instances[instance]
 	if !ok {

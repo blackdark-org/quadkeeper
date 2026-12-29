@@ -19,8 +19,6 @@ type Quadlet struct{ User User }
 
 var generators = []string{"/usr/libexec/podman/quadlet", "/usr/lib/podman/quadlet"}
 
-// Generate runs Podman's generator over the Quadlet files below dir and writes the units to out.
-// It returns the units by the path of their source, relative to dir. A file that is missing there was rejected.
 func (q Quadlet) Generate(ctx context.Context, dir, out string) (map[string]component.GeneratedUnit, error) {
 	// The first call writes nothing. The second one would follow a name with a path in it out of its directory.
 	preview, err := q.generate(ctx, dir, "--dryrun")
@@ -59,8 +57,7 @@ func (q Quadlet) Generate(ctx context.Context, dir, out string) (map[string]comp
 
 var unitHeader = regexp.MustCompile(`(?m)^---(.*/.*)---$`)
 
-// unitOutside looks at what the generator prints with --dryrun, every unit after a line with its name, and returns a name
-// that leads out of the directory out. A name such as /web does not.
+// With --dryrun the generator prints every unit after a line with its name.
 func unitOutside(out, units string) string {
 	for _, match := range unitHeader.FindAllStringSubmatch(units, -1) {
 		if filepath.Dir(filepath.Join(out, match[1])) != filepath.Clean(out) {
@@ -70,8 +67,7 @@ func unitOutside(out, units string) string {
 	return ""
 }
 
-// Problems returns why the generator rejects files below dir, by file name.
-// It is a second call because the generator is silent when it writes to a directory.
+// Problems needs a call of its own, because the generator is silent when it writes to a directory.
 func (q Quadlet) Problems(ctx context.Context, dir string) (map[string]string, error) {
 	out, err := q.generate(ctx, dir, "--dryrun")
 	if err != nil && !failedWithStatus(err) {
@@ -104,7 +100,6 @@ func (q Quadlet) generate(ctx context.Context, dir, target string) (output, erro
 	return output{}, errors.New("podman's Quadlet generator is not installed")
 }
 
-// Verify checks plain units in dir and returns why systemd rejects them, by unit name.
 func (q Quadlet) Verify(ctx context.Context, dir string, units []string) (map[string]string, error) {
 	if len(units) == 0 {
 		return nil, nil

@@ -9,7 +9,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// Two components share a network that belongs to net.
 var (
 	sharedNetwork = repo{
 		"net/shared.network":  "[Network]\nSubnet=1\n",

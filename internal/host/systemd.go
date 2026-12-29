@@ -9,7 +9,6 @@ import (
 
 type Systemd struct{ User User }
 
-// UnitStatus is what systemd reports about a unit.
 type UnitStatus struct {
 	Load       string
 	Active     string
@@ -18,15 +17,11 @@ type UnitStatus struct {
 	Invocation string
 	// Restarts counts automatic restarts since the unit was last started by someone.
 	Restarts int
-	// Queued is true while systemd still has to act on the unit.
-	Queued bool
-	// Disabled is true for a unit with an [Install] section that is not enabled.
+	Queued   bool
 	Disabled bool
-	// File is where the unit comes from. For Quadlet it is the Quadlet file.
-	File string
+	File     string
 }
 
-// Down is true for a unit that does not run and that systemd is not about to start.
 func (s UnitStatus) Down() bool {
 	return (s.Active == "inactive" || s.Active == "failed") && !s.Queued
 }
@@ -63,7 +58,6 @@ func (s Systemd) Stop(ctx context.Context, units ...string) error {
 	return s.units(ctx, []string{"stop"}, units)
 }
 
-// QueueStop returns before the units have stopped.
 func (s Systemd) QueueStop(ctx context.Context, units ...string) error {
 	return s.units(ctx, []string{"stop", "--no-block"}, units)
 }

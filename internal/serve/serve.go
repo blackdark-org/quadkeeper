@@ -1,4 +1,3 @@
-// Package serve runs quadkeeper permanently instead of from a timer.
 package serve
 
 import (
@@ -16,16 +15,13 @@ import (
 
 type Server struct {
 	Interval time.Duration
-	// Secret is what webhooks are signed with. Without one there are no webhooks.
-	Secret  []byte
-	Run     func(ctx context.Context)
-	Metrics http.HandlerFunc
+	Secret   []byte
+	Run      func(ctx context.Context)
+	Metrics  http.HandlerFunc
 }
 
-// maxPayload is the size limit of GitHub for webhooks.
 const maxPayload = 25 << 20
 
-// Serve starts runs until ctx ends. A run that is active then is told to stop, and Serve waits for it.
 func (s Server) Serve(ctx context.Context, listener net.Listener) error {
 	// One place is enough: a run that has not started yet sees everything that was pushed before.
 	wanted := make(chan struct{}, 1)

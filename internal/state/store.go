@@ -17,30 +17,22 @@ import (
 const schema = 1
 
 type State struct {
-	Schema int    `json:"schema"`
-	User   string `json:"user"`
-	// VersionKey keys the version hashes, see component.Version.
-	VersionKey []byte `json:"version_key"`
-	Commit     string `json:"commit,omitempty"`
-	// FetchError is why Commit may not be the newest one.
-	FetchError string    `json:"fetch_error,omitempty"`
-	LastRun    time.Time `json:"last_run,omitzero"`
-	// Duration is how long the last run took, and Errors are problems it had besides the states of components.
-	Duration time.Duration `json:"duration,omitempty"`
-	Errors   []string      `json:"errors,omitempty"`
-	// FetchFailsSince is zero while fetching works.
-	FetchFailsSince time.Time `json:"fetch_fails_since,omitzero"`
-	// RunsFail is set once it was reported that something is wrong with the runs themselves.
-	RunsFail bool `json:"runs_fail,omitempty"`
-	// Unsent are changes that still have to be sent as notifications, and Refusals counts how often that was refused.
-	Unsent   []Change `json:"unsent,omitempty"`
-	Refusals int      `json:"refusals,omitempty"`
-	// KeepsImages is set while there may be containers that keep images from being pruned.
-	KeepsImages bool                  `json:"keeps_images,omitempty"`
-	Components  map[string]*Component `json:"components"`
+	Schema          int                   `json:"schema"`
+	User            string                `json:"user"`
+	VersionKey      []byte                `json:"version_key"`
+	Commit          string                `json:"commit,omitempty"`
+	FetchError      string                `json:"fetch_error,omitempty"`
+	LastRun         time.Time             `json:"last_run,omitzero"`
+	Duration        time.Duration         `json:"duration,omitempty"`
+	Errors          []string              `json:"errors,omitempty"`
+	FetchFailsSince time.Time             `json:"fetch_fails_since,omitzero"`
+	RunsFail        bool                  `json:"runs_fail,omitempty"`
+	Unsent          []Change              `json:"unsent,omitempty"`
+	Refusals        int                   `json:"refusals,omitempty"`
+	KeepsImages     bool                  `json:"keeps_images,omitempty"`
+	Components      map[string]*Component `json:"components"`
 }
 
-// Store keeps the state file and a full copy of every version that is still needed.
 type Store struct{ Dir string }
 
 func (s Store) file() string { return filepath.Join(s.Dir, "state.json") }
@@ -87,7 +79,7 @@ func (s Store) versionDir(name, version string) string {
 	return filepath.Join(s.Dir, "versions", name, version)
 }
 
-// SaveVersion keeps a copy of c. A directory with the name of a version is always complete, even after a kill.
+// A directory with the name of a version has to be complete at any time, even after a kill.
 func (s Store) SaveVersion(version string, c component.Component) error {
 	dir := s.versionDir(c.Name, version)
 	if _, err := os.Stat(dir); err == nil {
@@ -123,7 +115,6 @@ func (s Store) LoadVersion(name string, i *Installation) (component.Component, e
 	return c, nil
 }
 
-// Clean deletes saved versions that c no longer needs. A nil c needs none.
 func (s Store) Clean(name string, c *Component) error {
 	dir := filepath.Join(s.Dir, "versions", name)
 	if c == nil {

@@ -61,7 +61,6 @@ func isDown(c state.Condition) bool {
 	return c.NeedsAttention() && len(c.Problems) > 0 && (c.Status == state.Ready || c.Status == state.Unconfirmed)
 }
 
-// headline does not call a component ready when one of its services is down.
 func headline(c state.Condition) string {
 	if isDown(c) {
 		return "does not work"
@@ -103,7 +102,6 @@ func entry(c state.Change) string {
 	return text
 }
 
-// code shows text from other programs as it is, whatever Markdown it contains.
 func code(text string) string {
 	return "`" + strings.Join(strings.Fields(strings.ReplaceAll(text, "`", "'")), " ") + "`"
 }
@@ -128,7 +126,6 @@ func (a Apprise) commit(id string) string {
 var remoteAddress = regexp.MustCompile(
 	`^(?:(?:https?|ssh)://(?:[^@/]+@)?([^:/]+)(?::\d+)?/|(?:[^@/]+@)?([^:/]+):)/*([^/]+/.+?)(?:\.git)?/*$`)
 
-// commitPage is empty for hosts whose web pages are unknown.
 func commitPage(repository, id string) string {
 	m := remoteAddress.FindStringSubmatch(repository)
 	if m == nil {

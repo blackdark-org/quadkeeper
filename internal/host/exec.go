@@ -13,10 +13,9 @@ import (
 
 type output struct{ stdout, stderr string }
 
-// commandTimeout keeps a program that hangs from blocking all later runs. A deadline that ctx already has replaces it.
 const commandTimeout = 10 * time.Minute
 
-// run returns an error that holds what the program wrote to stderr. Arguments stay out of it, they can hold credentials.
+// run keeps the arguments out of the error, because they can hold credentials.
 func run(ctx context.Context, env []string, name string, args ...string) (output, error) {
 	return start(ctx, name, args, func(cmd *exec.Cmd) { cmd.Env = append(os.Environ(), env...) })
 }

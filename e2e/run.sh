@@ -49,7 +49,6 @@ wait_for_boot() {
   return 1
 }
 
-# Runs the test program as both users at the same time.
 status=0
 run_tests() {
   docker exec --user home --workdir /home/home "$name" e2e.test -test.v "$@" >"$bin/rootless.log" 2>&1 &

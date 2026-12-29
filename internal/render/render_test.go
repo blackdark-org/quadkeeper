@@ -27,7 +27,6 @@ func load(t *testing.T, files map[string]string) Repository {
 
 func plain(text []byte) ([]byte, error) { return text, nil }
 
-// web renders the only component of one/apps.
 func web(t *testing.T, files map[string]string, read func([]byte) ([]byte, error)) component.Component {
 	t.Helper()
 	files["hosts.toml"] = hosts

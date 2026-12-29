@@ -78,7 +78,6 @@ func serveCommand(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	return exitOK
 }
 
-// instance is a runner with the settings that apply to it.
 type instance struct {
 	runner *reconcile.Runner
 	config settings.Settings
@@ -108,7 +107,6 @@ func newInstance(log io.Writer, load func(string) (settings.Settings, error), ho
 	return instance{runner, config}, nil
 }
 
-// run logs its errors, because it has nobody to return them to in the permanent mode.
 func (i instance) run(ctx context.Context, from reconcile.Source, options reconcile.Options) (reconcile.Status, error) {
 	runErr := i.runner.Run(ctx, from, options)
 	if runErr != nil {
@@ -141,7 +139,6 @@ func (i instance) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	_ = metrics.Write(w, status, Version())
 }
 
-// source reads the components from localRepo, or from the repository in the settings if that is empty.
 func source(config settings.Settings, localRepo string, runner *reconcile.Runner) reconcile.Source {
 	remote := gitrepo.Remote{
 		URL: config.Repository, Branch: config.Branch,
@@ -192,7 +189,6 @@ func newRunner(log io.Writer) (*reconcile.Runner, error) {
 	}, nil
 }
 
-// newLogger writes JSON to the journal and text to everything else.
 func newLogger(w io.Writer) *slog.Logger {
 	if f, ok := w.(*os.File); ok && isJournal(f) {
 		return slog.New(slog.NewJSONHandler(w, nil))

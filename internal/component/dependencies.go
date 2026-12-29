@@ -5,7 +5,6 @@ import (
 	"strings"
 )
 
-// CheckDependencies reports a dependency of c that does not exist among all, or a cycle that c is part of.
 func (c Component) CheckDependencies(all []Component) string {
 	byName := map[string]Component{}
 	for _, other := range all {
@@ -22,7 +21,6 @@ func (c Component) CheckDependencies(all []Component) string {
 	return ""
 }
 
-// findCycle returns the way from one component to target.
 func findCycle(from, target string, all map[string]Component, seen map[string]bool) []string {
 	for _, next := range all[from].Settings.DependsOn {
 		if next == target {
@@ -39,7 +37,6 @@ func findCycle(from, target string, all map[string]Component, seen map[string]bo
 	return nil
 }
 
-// Order sorts names so that each comes after what it depends on. Cycles and unknown names do not matter to it.
 func Order(names []string, dependsOn func(name string) []string) []string {
 	var ordered []string
 	seen := map[string]bool{}

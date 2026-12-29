@@ -1,4 +1,3 @@
-// Package gitrepo reads files from a Git repository.
 package gitrepo
 
 import (
@@ -14,21 +13,17 @@ import (
 )
 
 type File struct {
-	Path string
-	Exec bool
-	Data []byte
-	// Irregular is set for symbolic links and submodules. They have no data.
+	Path      string
+	Exec      bool
+	Data      []byte
 	Irregular bool
 }
 
-// Tree is the content of one commit.
 type Tree struct {
 	Commit string
 	Files  []File
 }
 
-// ReadLocal reads the checked out commit. Changes that are not committed do not count.
-// Files are read only if they are, or are below, one of paths.
 func ReadLocal(dir string, paths ...string) (Tree, error) {
 	repo, err := git.PlainOpenWithOptions(dir, &git.PlainOpenOptions{EnableDotGitCommonDir: true})
 	if err != nil {

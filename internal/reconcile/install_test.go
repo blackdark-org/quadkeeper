@@ -260,7 +260,7 @@ func TestBrokenUpdateIsNotMistakenForTheOldService(t *testing.T) {
 	w.apply(r)
 	w.host.Behaviours["app2"] = hosttest.Behaviour{Crashes: true}
 	w.apply(r.with(repo{"web/web.container": container("app:2")}))
-	w.expectState("web", state.Held, "web.service failed") // nothing was confirmed yet
+	w.expectState("web", state.Held, "web.service failed")
 	if counts := w.status("web").Counts; counts != (state.Counts{Updates: 1, Failures: 1}) {
 		t.Errorf("counted %+v", counts)
 	}

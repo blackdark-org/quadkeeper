@@ -18,7 +18,6 @@ var containerKeys = []string{"Image", "Exec", "Volume", "Network", "Pod", "Envir
 
 var unitSuffix = map[string]string{".container": "", ".pod": "-pod", ".network": "-network", ".volume": "-volume", ".image": "-image"}
 
-// Generate is a small version of Podman's generator.
 func (h *Host) Generate(_ context.Context, dir, out string) (map[string]component.GeneratedUnit, error) {
 	units := map[string]component.GeneratedUnit{}
 	err := h.walk(dir, func(source string, merged unitfile.File, problem string) error {

@@ -11,7 +11,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/render"
 )
 
-// Finding is a mistake in a repository, or something that only may be one.
 type Finding struct {
 	Instance  string
 	Component string
@@ -19,7 +18,6 @@ type Finding struct {
 	Text      string
 }
 
-// CheckRepository checks the components of all instances without a host. dir is a private directory for the check.
 func CheckRepository(ctx context.Context, repo render.Repository, quadlet func(isRoot bool) Quadlet, dir string) ([]Finding, error) {
 	var findings []Finding
 	for _, instance := range repo.Instances() {
@@ -74,7 +72,6 @@ func CheckRepository(ctx context.Context, repo render.Repository, quadlet func(i
 	return findings, nil
 }
 
-// placeholder stands in for a network or volume that only the host has.
 func placeholder(name string) component.File {
 	if component.IsNetwork(name) {
 		return component.File{Path: name, Data: []byte("[Network]\n")}

@@ -17,7 +17,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// repo maps "component/path" to file contents.
 type repo map[string]string
 
 func (r repo) with(changes repo) repo {
@@ -34,11 +33,9 @@ func (r repo) without(prefix string) repo {
 
 type world struct {
 	*testing.T
-	host   *hosttest.Host
-	runner *reconcile.Runner
-	// ctx is what runs get.
-	ctx context.Context
-	// secrets are the values in Git by key.
+	host    *hosttest.Host
+	runner  *reconcile.Runner
+	ctx     context.Context
 	secrets map[string]string
 }
 
@@ -62,7 +59,6 @@ func (w *world) apply(r repo) {
 	}
 }
 
-// confirm lets enough time pass and runs again.
 func (w *world) confirm(r repo) {
 	w.Helper()
 	w.host.Sleep(10 * time.Minute)
@@ -98,7 +94,6 @@ func (w *world) killAt(n int) {
 	w.runner.Step, w.host.BeforeChange = step, step
 }
 
-// tryKilled tells whether the run finished before it was killed.
 func (w *world) tryKilled(r repo) (finished bool) {
 	w.Helper()
 	defer func() {

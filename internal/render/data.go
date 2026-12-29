@@ -16,7 +16,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/component"
 )
 
-// data is what templates can use. An error belongs to the components that need the missing part.
 type data struct {
 	instance              Instance
 	values, secrets       map[string]any
@@ -41,7 +40,6 @@ func (r Repository) data(instance Instance, read func([]byte) ([]byte, error)) d
 	return d
 }
 
-// merged reads the files for everyone, for the host and for the user. Later ones override earlier ones.
 func (r Repository) merged(instance Instance, dir, ext string, parse func([]byte) (map[string]any, error)) (map[string]any, error) {
 	all := map[string]any{}
 	for _, name := range []string{"shared", instance.Host, instance.Host + "." + instance.User} {
@@ -89,7 +87,6 @@ var functions = template.FuncMap{
 	},
 }
 
-// render fills in a template for the file target.
 func (d data) render(target, text string) ([]byte, error) {
 	parsed, err := template.New(target).Option("missingkey=error").Funcs(functions).Parse(text)
 	if err != nil {
@@ -129,7 +126,6 @@ var (
 	templateLine = regexp.MustCompile(`^template: .*?:(\d+):`)
 )
 
-// withoutValues keeps an error of a template that could use secrets only if it is known not to quote a value.
 func withoutValues(err error) error {
 	if missingKey.MatchString(err.Error()) {
 		return err
@@ -141,7 +137,6 @@ func withoutValues(err error) error {
 	return fmt.Errorf("line %s of the template does not work with its values; the reason is not shown, because it can contain a secret", line)
 }
 
-// secret returns the value for a key such as "paperless.db_password".
 func (d data) secret(key string) ([]byte, error) {
 	if d.secretsErr != nil {
 		return nil, d.secretsErr

@@ -1,4 +1,3 @@
-// Package reconcile brings the components on a host in line with Git.
 package reconcile
 
 import (
@@ -39,12 +38,9 @@ type Podman interface {
 	Secrets(ctx context.Context) (map[string]host.Secret, error)
 	SaveSecret(ctx context.Context, name string, secret host.Secret, value []byte) error
 	DeleteSecret(ctx context.Context, name string) error
-	// ResourceExists looks for a network or else for a volume.
 	ResourceExists(ctx context.Context, isNetwork bool, name string) (bool, error)
-	// NetworkUsers returns the units whose containers are on a network, or the names of containers without a unit.
 	NetworkUsers(ctx context.Context, name string) ([]string, error)
 	DeleteNetwork(ctx context.Context, name string) error
-	// KeepImage protects an image from being pruned until ReleaseImage. KeptImages returns the protected ones.
 	KeepImage(ctx context.Context, image string) error
 	ReleaseImage(ctx context.Context, image string) error
 	KeptImages(ctx context.Context) (map[string]bool, error)
@@ -65,43 +61,34 @@ type Runner struct {
 	Now     func() time.Time
 	Sleep   func(time.Duration)
 	Log     *slog.Logger
-	// Notify sends changes to people. It is nil when nobody wants to know.
-	Notify func(ctx context.Context, changes []state.Change) error
-	// Step is called before every change to files. Tests use it to kill a run there.
-	Step func(name string)
+	Notify  func(ctx context.Context, changes []state.Change) error
+	Step    func(name string)
 }
 
-// Snapshot is what Git describes for the instance.
 type Snapshot struct {
 	Commit     string
 	Components []component.Component
-	// FetchError is why Commit may not be the newest one.
 	FetchError string
 }
 
-// Source reads what Git describes. It is called while no other run of the instance is active.
 type Source func(ctx context.Context) (Snapshot, error)
 
 type Options struct{ AllowEmpty bool }
 
 var ErrWouldRemoveAll = errors.New("Git has no components for this instance, but some are installed; use --allow-empty to remove them all")
 
-// run holds what one pass over all components works with.
 type run struct {
 	*Runner
-	store  state.Store
-	state  *state.State
-	commit string
-	wanted []component.Component
-	boot   string
-	// errs holds unexpected errors by component. The rest of the run leaves these components alone.
-	errs  map[string]error
-	units map[string][]component.Unit
-	// secrets are the Podman secrets on the host, once something needs them.
+	store   state.Store
+	state   *state.State
+	commit  string
+	wanted  []component.Component
+	boot    string
+	errs    map[string]error
+	units   map[string][]component.Unit
 	secrets map[string]host.Secret
 }
 
-// Run brings the host in line with what source describes. It waits for another run of the instance to end.
 func (r *Runner) Run(ctx context.Context, source Source, options Options) error {
 	unlock, err := host.WaitForLock(ctx, r.Paths.Runtime)
 	if err != nil {
@@ -185,7 +172,6 @@ func (p *run) finish(ctx context.Context, begin time.Time) error {
 	return errors.Join(append(errs, p.notify(ctx))...)
 }
 
-// active returns the names of components the run may change, dependencies first.
 func (p *run) active() []string {
 	ordered := component.Order(slices.Collect(maps.Keys(p.state.Components)), func(name string) []string {
 		if facts := p.state.Components[name]; facts != nil {
@@ -198,7 +184,6 @@ func (p *run) active() []string {
 	})
 }
 
-// each calls do for all active components, so that an error in one does not stop the others.
 func (p *run) each(ctx context.Context, do func(name string, facts *state.Component) error) error {
 	for _, name := range p.active() {
 		if err := do(name, p.state.Components[name]); err != nil {
@@ -311,7 +296,6 @@ func (p *run) removeComponent(ctx context.Context, name string) error {
 
 func (p *run) staging() string { return filepath.Join(p.Paths.Runtime, "staging") }
 
-// targetDir returns the directory that the path of a file is relative to on the host.
 func (p *run) targetDir(name, file string) string {
 	switch component.Classify(file) {
 	case component.Plain, component.PlainDropIn:
@@ -321,7 +305,6 @@ func (p *run) targetDir(name, file string) string {
 	}
 }
 
-// directoryNames returns what a unit can call the directory of a component.
 func (p *run) directoryNames(name string) []string {
 	dir := filepath.Join(p.Paths.Quadlet, name)
 	names := []string{dir}
