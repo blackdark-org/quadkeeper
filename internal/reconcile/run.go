@@ -139,6 +139,9 @@ func (p *run) pass(ctx context.Context, source Source, options Options) (err err
 	if p.boot, err = host.Boot(p.Paths.Runtime); err != nil {
 		return err
 	}
+	if err := state.PrivateDir(p.Paths.Quadlet); err != nil {
+		return err
+	}
 	p.commit, p.wanted = snapshot.Commit, snapshot.Components
 	for _, c := range p.wanted {
 		p.want(c)

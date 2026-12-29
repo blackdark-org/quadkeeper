@@ -279,6 +279,9 @@ func TestContainersCanReadConfigDespiteAStrictUmask(t *testing.T) {
 func TestFilesAreProtectedButReadableInContainers(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
+	for _, dir := range []string{w.quadletFile("web"), w.host.Paths.State, w.host.Paths.Runtime} {
+		w.must(os.MkdirAll(dir, 0o755)) // someone made them before the first run
+	}
 	r := repo{"web/web.container": container("app:1"), "web/conf/a": "1"}
 	w.apply(r)
 	for path, want := range map[string]os.FileMode{
