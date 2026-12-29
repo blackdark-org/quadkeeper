@@ -293,7 +293,7 @@ interval = "5m"
 webhook_secret_file = "/etc/quadkeeper/webhook-secret"     # without it there are no webhooks
 ```
 
-Credentials are only read from files. An address that contains a password is refused, because it would appear in error messages.
+Credentials are only read from files. An address that contains a password is refused, and so is an `https://` address with a user name or a query, which can be a token: errors quote the address.
 
 The local clone holds only the newest commit of the branch. It is replaced by a new one when it is damaged, when the address changes, and after 50 fetches, because each of them adds a file. The old clone stays until the new one is complete.
 
