@@ -58,10 +58,12 @@ func (r *Runner) change(ctx context.Context, name string, change func(*state.Com
 	}
 	facts := st.Components[name]
 	if facts == nil {
-		return fmt.Errorf("there is no component %s", name)
+		return noComponent(name)
 	}
 	if err := change(facts); err != nil {
 		return err
 	}
 	return store.Save(st)
 }
+
+func noComponent(name string) error { return fmt.Errorf("there is no component %s", name) }

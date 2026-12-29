@@ -138,6 +138,9 @@ func (r *Runner) History(name string) ([]History, error) {
 	if err != nil {
 		return nil, err
 	}
+	if name != "" && st.Components[name] == nil {
+		return nil, noComponent(name)
+	}
 	all := []History{}
 	for _, component := range slices.Sorted(maps.Keys(st.Components)) {
 		if name != "" && component != name {
