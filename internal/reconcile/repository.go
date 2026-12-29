@@ -61,8 +61,11 @@ func CheckRepository(ctx context.Context, repo render.Repository, quadlet func(i
 			add(name, rejected[name], false)
 		}
 		for _, c := range valid {
+			for _, file := range c.MisplacedUnits() {
+				add(c.Name, file+" is treated as a config file; quadkeeper manages systemd units only at the top of the component, and no swap units", true)
+			}
 			for _, u := range units[c.Name] {
-				if u.Run && path.Ext(u.Source) == ".container" && !c.HasHealthcheck(u.Source, false) {
+				if u.IsChecked() && path.Ext(u.Source) == ".container" && !c.HasHealthcheck(u.Source, false) {
 					add(c.Name, u.Source+" has no HealthCmd; unless its image has a healthcheck, quadkeeper only sees whether it keeps running", true)
 				}
 			}

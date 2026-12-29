@@ -26,6 +26,7 @@ func TestInvalidComponentKeepsRunningAndOthersUpdate(t *testing.T) {
 		"changed network":            {repo{"web/n.network": "[Network]\nInternal=true\n"}, "n.network changed"},
 		"changed volume drop-in":     {repo{"web/v.volume.d/x.conf": "[Volume]\nDevice=x\n"}, "v.volume changed"},
 		"build file":                 {repo{"web/x.build": "[Build]\n"}, ".build files are not supported"},
+		"artifact file":              {repo{"web/x.artifact": "[Artifact]\n"}, ".artifact files are not supported"},
 		"kube file":                  {repo{"web/sub/x.kube": "[Kube]\n"}, ".kube files are not supported"},
 		"template unit":              {repo{"web/x@.service": "[Service]\nExecStart=/x\n"}, "template units"},
 		"drop-in for all":            {repo{"web/container.d/x.conf": "[Container]\n"}, "every component"},
