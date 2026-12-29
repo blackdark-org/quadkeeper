@@ -221,6 +221,7 @@ func TestRejectedComponents(t *testing.T) {
 		"image/e2e-image.container":     "[Container]\nImage=localhost:1/x:1\nNetwork=e2e-others.network\nVolume=e2e-others.volume:/data\n",
 		"foreign/e2e-foreign.container": "[Container]\nImage=localhost/x:1\n",
 		"foreign/e2e-foreign2.service":  sleeper,
+		"escape/e2e-escape.container":   "[Container]\nImage=localhost/x:1\nServiceName=../../e2e-escape\n",
 		"line/e2e-line.container":       "[Container]\nImage=localhost/x:1\n[Service]\n[a]b=c\n",
 	}
 	files := maps.Clone(broken)
@@ -240,6 +241,7 @@ func TestRejectedComponents(t *testing.T) {
 		"plain":   "pending: e2e-plain.service: ",
 		"timer":   "pending: e2e-timer.timer: ",
 		"image":   "pending: image localhost:1/x:1: ",
+		"escape":  "pending: e2e-escape.container: ServiceName has to be a name",
 		"line":    "pending: e2e-line.container: Podman does not accept this file",
 		"foreign": "pending: e2e-foreign.service already exists: " + foreign,
 	} {

@@ -113,12 +113,13 @@ A component waits only while a component it depends on is down, meaning one of i
 The rendered files of all components go to a private staging directory. Podman's Quadlet generator writes units from them, and `systemd-analyze verify` checks the plain units together with the generated ones. A component is invalid when one of its expected units is missing from the result or is rejected.
 
 - The generator still writes the valid units when one file is broken, so one invalid component does not affect the others.
-- It ignores plain units and gives no error for them, and prints no message when it writes to a directory. The message comes from a second call with `--dryrun`. Its standard output, the generated units, is not needed and is thrown away.
+- It ignores plain units and gives no error for them, and prints no message when it writes to a directory. The message comes from a call with `--dryrun`.
 - `systemd-analyze verify` rejects a unit whose program does not exist. On a host that is right, except for a script of the same component: it is only installed after the check. `validate` in CI reports it as a warning, because the program may exist only on the host.
 - When a component is rejected, the others are checked against its installed version, because that is what stays on the host.
 - Quadlet files can refer to other Quadlet files in the repository, and to `.network` and `.volume` files that something else installed in the same place: `/etc/containers/systemd` for root, `~/.config/containers/systemd` for a rootless user. quadkeeper never changes those. `validate` cannot know what is on the host and only gives a warning for them.
 - systemd units belong at the top of the component. In a subdirectory they are config files, because some programs use the same file names. `validate` warns about them.
 - A drop-in must belong to a unit of the same component. One that would apply to every container, such as `container.d/x.conf`, makes the component invalid.
+- A Quadlet file whose `ServiceName`, `Alias` or `DefaultInstance` contains a `/` is invalid. The generator would create files outside its output directory. As a second barrier, it first runs with `--dryrun`, and nothing is written when a unit name in its output leads out of the directory.
 - The generator is `/usr/libexec/podman/quadlet` or `/usr/lib/podman/quadlet`, depending on the distribution.
 
 ### Interruptions

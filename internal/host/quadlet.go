@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -21,6 +22,14 @@ var generators = []string{"/usr/libexec/podman/quadlet", "/usr/lib/podman/quadle
 // Generate runs Podman's generator over the Quadlet files below dir and writes the units to out.
 // It returns the units by the path of their source, relative to dir. A file that is missing there was rejected.
 func (q Quadlet) Generate(ctx context.Context, dir, out string) (map[string]component.GeneratedUnit, error) {
+	// The first call writes nothing. The second one would follow a name with a path in it out of its directory.
+	preview, err := q.generate(ctx, dir, "--dryrun")
+	if err != nil && !failedWithStatus(err) {
+		return nil, err
+	}
+	if name := unitOutside(out, preview.stdout); name != "" {
+		return nil, fmt.Errorf("a Quadlet file leads to a unit outside its directory: %q", name)
+	}
 	if _, err := q.generate(ctx, dir, out); err != nil && !failedWithStatus(err) {
 		return nil, err
 	}
@@ -46,6 +55,19 @@ func (q Quadlet) Generate(ctx context.Context, dir, out string) (map[string]comp
 		}
 	}
 	return units, nil
+}
+
+var unitHeader = regexp.MustCompile(`(?m)^---(.*/.*)---$`)
+
+// unitOutside looks at what the generator prints with --dryrun, every unit after a line with its name, and returns a name
+// that leads out of the directory out. A name such as /web does not.
+func unitOutside(out, units string) string {
+	for _, match := range unitHeader.FindAllStringSubmatch(units, -1) {
+		if filepath.Dir(filepath.Join(out, match[1])) != filepath.Clean(out) {
+			return match[1]
+		}
+	}
+	return ""
 }
 
 // Problems returns why the generator rejects files below dir, by file name.

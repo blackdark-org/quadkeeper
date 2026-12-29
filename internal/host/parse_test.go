@@ -55,6 +55,19 @@ quadlet-generator[180]: processing encountered some errors`
 	}
 }
 
+func TestUnitOutside(t *testing.T) {
+	const inside = "---web.service---\n[Service]\nExecStart=/usr/bin/podman run --- /x ---\n\n---/db.service---\n"
+	for name, isOutside := range map[string]bool{"a.service": false, "../../x.service": true, "/../x.service": true, "sub/x.service": true} {
+		want := ""
+		if isOutside {
+			want = name
+		}
+		if got := unitOutside("/run/units", inside+"---"+name+"---\n"); got != want {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
 func TestMatchDigest(t *testing.T) {
 	tests := map[string]struct {
 		reference string

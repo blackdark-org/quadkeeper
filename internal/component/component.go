@@ -63,7 +63,9 @@ var (
 	quadletTypes     = []string{".container", ".pod", ".network", ".volume", ".image"}
 	unsupportedTypes = []string{".build", ".kube", ".artifact"}
 	plainTypes       = []string{".service", ".timer", ".socket", ".path", ".target", ".mount", ".automount", ".slice"}
-	validName        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	// Podman ignores more kinds of space around a key than Go does.
+	pathInName = regexp.MustCompile(`(?m)^[^A-Za-z\n]*(ServiceName|Alias|DefaultInstance)[^A-Za-z=\n]*=.*/`)
+	validName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
 // New builds a component from its rendered files. problem is set when something is wrong with them already.
@@ -136,8 +138,34 @@ func (c Component) check() string {
 		case slices.ContainsFunc(c.Files, func(other File) bool { return strings.HasPrefix(other.Path, f.Path+"/") }):
 			return f.Path + ": the component also has a directory of this name"
 		}
+		if kind == Quadlet || kind == QuadletDropIn {
+			if key := pathAsName(string(f.Data)); key != "" {
+				return f.Path + ": " + key + " has to be a name, not a path"
+			}
+		}
 	}
 	return c.checkRestartOn()
+}
+
+// pathAsName finds a key whose value Podman's generator uses as a file name although it leads to another directory.
+// Podman skips comments and empty lines inside a continued value.
+func pathAsName(text string) string {
+	var joined strings.Builder
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' || line[0] == ';' {
+			continue
+		}
+		line, isContinued := strings.CutSuffix(line, `\`)
+		joined.WriteString(line)
+		if !isContinued {
+			joined.WriteByte('\n')
+		}
+	}
+	if match := pathInName.FindStringSubmatch(joined.String()); match != nil {
+		return match[1]
+	}
+	return ""
 }
 
 func (c Component) checkRestartOn() string {
