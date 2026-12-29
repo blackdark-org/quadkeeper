@@ -34,7 +34,7 @@ func TestParseRejects(t *testing.T) {
 }
 
 func TestLastValueWins(t *testing.T) {
-	f := File{{"Service", "Type", "simple"}, {"Unit", "Type", "x"}, {"Service", "Type", "oneshot"}}
+	f := File{{"Service", "Type", "simple"}, {"Service", "Type", "oneshot"}, {"Unit", "Type", "x"}}
 	if got := f.Last("Service", "Type"); got != "oneshot" {
 		t.Errorf("got %q", got)
 	}
