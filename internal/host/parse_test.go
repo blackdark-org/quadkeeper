@@ -132,15 +132,15 @@ func TestParseSecrets(t *testing.T) {
 func TestParseImage(t *testing.T) {
 	const names = `"Digest": "sha256:a", "RepoDigests": ["b.example/app@sha256:a"]`
 	for text, want := range map[string]Image{
-		`[{` + names + `}]`: {Digest: "b.example/app@sha256:a"},
-		`[{` + names + `, "Healthcheck": {"Test": ["CMD-SHELL", "true"], "Interval": 30000000000}}]`: {Digest: "b.example/app@sha256:a", Healthcheck: true},
-		`[{` + names + `, "Healthcheck": {"Test": ["NONE"]}}]`:                                       {Digest: "b.example/app@sha256:a"},
+		`[{` + names + `}]`: {ReferenceByDigest: "b.example/app@sha256:a"},
+		`[{` + names + `, "Healthcheck": {"Test": ["CMD-SHELL", "true"], "Interval": 30000000000}}]`: {ReferenceByDigest: "b.example/app@sha256:a", Healthcheck: true},
+		`[{` + names + `, "Healthcheck": {"Test": ["NONE"]}}]`:                                       {ReferenceByDigest: "b.example/app@sha256:a"},
 	} {
 		if got, err := parseImage(text, "b.example/app:1"); err != nil || got != want {
 			t.Errorf("%s: got %+v, %v", text, got, err)
 		}
 	}
-	if got, err := parseImage(`[{"Digest": "sha256:other"}]`, "b.example/app@sha256:a"); err != nil || got.Digest != "b.example/app@sha256:a" {
+	if got, err := parseImage(`[{"Digest": "sha256:other"}]`, "b.example/app@sha256:a"); err != nil || got.ReferenceByDigest != "b.example/app@sha256:a" {
 		t.Errorf("a digest was replaced: %+v, %v", got, err)
 	}
 }

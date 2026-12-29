@@ -76,7 +76,7 @@ func (p *run) download(ctx context.Context, image component.Image, next *state.I
 		}
 	}
 	local, err := p.Podman.Inspect(ctx, reference)
-	next.Images[image.Reference] = local.Digest
+	next.Images[image.Reference] = local.ReferenceByDigest
 	return err
 }
 

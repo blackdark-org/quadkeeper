@@ -20,7 +20,7 @@ type Server struct {
 	Metrics  http.HandlerFunc
 }
 
-const maxPayload = 25 << 20
+const gitHubPayloadLimit = 25 << 20
 
 func (s Server) Serve(ctx context.Context, listener net.Listener) error {
 	// One place is enough: a run that has not started yet sees everything that was pushed before.
@@ -59,7 +59,7 @@ func (s Server) handler(wanted chan<- struct{}) http.Handler {
 		return mux
 	}
 	mux.HandleFunc("POST /webhook", func(w http.ResponseWriter, r *http.Request) {
-		if !s.isSigned(http.MaxBytesReader(w, r.Body, maxPayload), r.Header.Get("X-Hub-Signature-256")) {
+		if !s.isSigned(http.MaxBytesReader(w, r.Body, gitHubPayloadLimit), r.Header.Get("X-Hub-Signature-256")) {
 			http.Error(w, "the signature is not valid", http.StatusForbidden)
 			return
 		}

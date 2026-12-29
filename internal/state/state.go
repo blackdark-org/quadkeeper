@@ -34,6 +34,8 @@ type Installation struct {
 	Restarts  map[string]int    `json:"restarts,omitempty"`
 }
 
+func (i *Installation) RepeatFirstCheck() { i.Boot = "" }
+
 type Component struct {
 	Wanted     string             `json:"wanted"`
 	Settings   component.Settings `json:"settings"`
