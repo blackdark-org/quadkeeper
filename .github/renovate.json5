@@ -13,5 +13,12 @@
       addLabels: ["major"],
       automerge: false,
     },
+    {
+      // Remove this rule once SOPS uses yaml v4 (getsops/sops pull request 2408).
+      description: "Same YAML library as SOPS: a second one would only make the binary larger",
+      matchPackageNames: ["go.yaml.in/yaml/v3"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
   ],
 }
