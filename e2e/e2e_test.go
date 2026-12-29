@@ -152,6 +152,9 @@ func TestSecretsAndValidation(t *testing.T) {
 	}
 	i := newInstance(t)
 	registry, _ := startRegistry(t)
+	i.command("podman", "secret", "create", "e2e of others", "/etc/hostname")
+	t.Cleanup(func() { i.command("podman", "secret", "rm", "e2e of others") })
+	i.expectContains("secret of someone else", i.command("podman", "secret", "ls", "--format={{.Name}}"), "e2e of others")
 	unit := "[Container]\nImage=e2e.image\nHealthCmd=true\nHealthInterval=500ms\nEnvironmentFile=./app.env\nSecret=e2e-db,type=env,target=DB\nVolume=./app.env:/app.env\nUser=1234\nExec=sh -c 'trap \"exit 0\" TERM; sleep infinity & wait'\n"
 	files := map[string]string{
 		"/secrets/shared.yaml":  string(secrets),
@@ -189,7 +192,7 @@ func TestSecretsAndValidation(t *testing.T) {
 	i.expectContains("missing unit", out, ": bad: e2e-bad.service: ")
 	i.expectContains("summary", out, "1 errors, 2 warnings")
 	i.run()
-	i.expect("removed secret", i.command("podman", "secret", "ls", "--format={{.Name}}"), "e2e-db") // app is invalid on the host and stays
+	i.expect("removed secret", i.command("podman", "secret", "ls", "--filter=name=e2e-db", "--format={{.Name}}"), "e2e-db") // app is invalid on the host and stays
 }
 
 func TestRejectedComponents(t *testing.T) {

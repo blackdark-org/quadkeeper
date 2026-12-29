@@ -95,17 +95,17 @@ const (
 	hashLabel      = "quadkeeper.hash"
 )
 
-// Secrets describes all Podman secrets of the user by name.
+// Secrets describes all Podman secrets of the user by name. It asks for them by ID, because names can contain spaces.
 func (Podman) Secrets(ctx context.Context) (map[string]Secret, error) {
-	list, err := run(ctx, nil, "podman", "secret", "ls", "--format={{.Name}}")
+	list, err := run(ctx, nil, "podman", "secret", "ls", "--format={{.ID}}")
 	if err != nil {
 		return nil, err
 	}
-	names := strings.Fields(list.stdout)
-	if len(names) == 0 {
+	ids := strings.Fields(list.stdout)
+	if len(ids) == 0 {
 		return map[string]Secret{}, nil
 	}
-	details, err := run(ctx, nil, "podman", append([]string{"secret", "inspect", "--"}, names...)...)
+	details, err := run(ctx, nil, "podman", append([]string{"secret", "inspect", "--"}, ids...)...)
 	if err != nil {
 		return nil, err
 	}
