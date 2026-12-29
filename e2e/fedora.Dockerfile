@@ -1,4 +1,4 @@
-FROM docker.io/library/fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+FROM docker.io/library/fedora:46@sha256:78bb31de333664aa76c4bf54306791cd294c0bd4fbcfc4346e2286261de544c4
 RUN dnf -y -q install systemd podman passt fuse-overlayfs shadow-utils dbus-broker procps-ng skopeo git-core && dnf clean all
 RUN skopeo copy -q docker://quay.io/prometheus/busybox:latest oci:/image:1
 RUN useradd -u 1001 home \

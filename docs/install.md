@@ -2,7 +2,7 @@
 
 You need:
 
-- Linux on amd64 or arm64 with systemd and Podman 5.4 or newer. The end-to-end tests run with 5.4 and 5.8.
+- Linux on amd64 or arm64 with systemd and Podman 5.4 or newer. The end-to-end tests run with 5.4 and 6.2.
 - a Git repository with your services, reachable from the host. The [design](design.md#repository-layout) describes its layout.
 
 quadkeeper runs once per user. Root and each rootless user have their own installation, settings and components, and can share one repository.
