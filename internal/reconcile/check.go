@@ -218,6 +218,9 @@ func (p *run) wait(ctx context.Context, c check) (string, error) {
 
 // judge follows the table in docs/design.md, "Health".
 func (c check) judge(u component.Unit, s host.UnitStatus, health host.Health, now time.Time) (done bool, problem string) {
+	if volumeFinished(u, s) {
+		return true, ""
+	}
 	if c.isOld(u, s) {
 		if s.Down() {
 			return false, "did not start (" + s.Result + ")"
@@ -254,6 +257,10 @@ func (c check) judge(u component.Unit, s host.UnitStatus, health host.Health, no
 		c.upSince[u.Name] = now
 	}
 	return now.Sub(c.upSince[u.Name]) >= c.settle, ""
+}
+
+func volumeFinished(u component.Unit, s host.UnitStatus) bool {
+	return component.IsVolume(u.Source) && s.Down() && s.Result == "success"
 }
 
 // isOld tells whether systemd still describes the process from before the start.

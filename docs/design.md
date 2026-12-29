@@ -136,7 +136,8 @@ The state file is written to a temporary file, synced and renamed. If it cannot 
 | Has no healthcheck | its unit is active and stays up for `settle` | systemd restarts it, its unit fails, or `timeout` passes |
 | Service of a socket | as above, or it stops without an error | as above |
 | One-shot job | it is installed; the job is not run | |
-| Network or volume unit | it is active | its unit fails |
+| Network unit | it is active | its unit fails |
+| Volume unit | it is active, or it stops without an error | its unit fails |
 | Timer, path or socket | it is active | its unit fails |
 
 A one-shot job is a plain service or a container with `Type=oneshot`, or any service that a timer or path of its component starts. So a backup container with a timer does not run when it is installed. A one-shot service with an `[Install]` section but no timer first runs at the next boot. Quadlet also generates one-shot units for networks and volumes; those are started like any other service.

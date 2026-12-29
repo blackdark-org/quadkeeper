@@ -41,6 +41,7 @@ func TestInstallUpdateRemove(t *testing.T) {
 		"app/e2e-pod.pod":                "[Pod]\n",
 		"app/e2e-net.network":            "[Network]\n",
 		"app/e2e-data.volume":            "[Volume]\n",
+		"app/e2e-unused.volume":          "[Volume]\n",
 		"app/e2e-job.service":            "[Service]\nType=oneshot\nExecStart=/usr/bin/false\n",
 		"app/e2e-job.timer":              "[Timer]\nOnCalendar=yearly\n[Install]\nWantedBy=timers.target\n",
 	}

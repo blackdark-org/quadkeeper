@@ -50,7 +50,9 @@ func (c Component) NamedResources() []string {
 	return names
 }
 
-func IsResource(file string) bool { return IsNetwork(file) || path.Ext(file) == ".volume" }
+func IsResource(file string) bool { return IsNetwork(file) || IsVolume(file) }
+
+func IsVolume(file string) bool { return path.Ext(file) == ".volume" }
 
 func IsNetwork(file string) bool { return path.Ext(file) == ".network" }
 

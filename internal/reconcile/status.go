@@ -103,7 +103,7 @@ func (r *Runner) describe(ctx context.Context, st *state.State) (Status, error) 
 }
 
 func describeService(u component.Unit, s host.UnitStatus, health host.Health) ServiceStatus {
-	service := ServiceStatus{Name: u.Name, IsJob: !u.IsChecked(), Running: s.Active == "active", Health: health}
+	service := ServiceStatus{Name: u.Name, IsJob: !u.IsChecked(), Running: s.Active == "active" || volumeFinished(u, s), Health: health}
 	switch {
 	case s.Active == "failed":
 		service.Problem = "failed (" + s.Result + ")"

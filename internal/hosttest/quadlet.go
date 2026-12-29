@@ -40,6 +40,9 @@ func (h *Host) Generate(_ context.Context, dir, out string) (map[string]componen
 		if ext == ".network" || ext == ".volume" || ext == ".image" {
 			text += "[Service]\nType=oneshot\n"
 		}
+		if ext == ".network" {
+			text += "RemainAfterExit=yes\n"
+		}
 		units[source] = component.GeneratedUnit{Name: name, Text: []byte(text)}
 		return os.WriteFile(filepath.Join(out, name), []byte(text), 0o600)
 	})
