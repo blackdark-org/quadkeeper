@@ -77,7 +77,7 @@ func (s Store) Save(st *State) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+	if err := PrivateDir(s.Dir); err != nil {
 		return err
 	}
 	return WriteFile(s.file(), data, 0o600)

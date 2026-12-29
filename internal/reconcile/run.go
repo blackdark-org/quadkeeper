@@ -301,11 +301,16 @@ func (p *run) removeComponent(ctx context.Context, name string) error {
 	return nil
 }
 
-func (p *run) targetPath(name, file string) string {
+// targetDir returns the directory that the path of a file is relative to on the host.
+func (p *run) targetDir(name, file string) string {
 	switch component.Classify(file) {
 	case component.Plain, component.PlainDropIn:
-		return filepath.Join(p.Paths.Units, file)
+		return p.Paths.Units
 	default:
-		return filepath.Join(p.Paths.Quadlet, name, file)
+		return filepath.Join(p.Paths.Quadlet, name)
 	}
+}
+
+func (p *run) targetPath(name, file string) string {
+	return filepath.Join(p.targetDir(name, file), file)
 }
