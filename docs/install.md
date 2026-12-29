@@ -95,7 +95,9 @@ If the first start of a rootless service takes more than a minute, look at `syst
 
 ## 4. Run it regularly
 
-With a timer, every 5 minutes. As a rootless user:
+With a timer, every 5 minutes. The unit files are in the archive from step 1. In another shell, such as the rootless user's, first run step 1 up to `tar` again in a directory of that user. That sets `$name` and unpacks the files.
+
+As a rootless user:
 
 ```bash
 mkdir -p ~/.config/systemd/user
