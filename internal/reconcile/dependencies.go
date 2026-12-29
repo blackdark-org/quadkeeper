@@ -24,7 +24,7 @@ func (p *run) waitsFor(ctx context.Context, facts *state.Component) (string, err
 			switch active := statuses[u.Name].Active; {
 			case u.OnDemand && active == "failed":
 				return "it depends on " + name + ", and " + u.Name + " failed", nil
-			case u.Run && active != "active":
+			case u.Run && active != "active" && !volumeFinished(u, statuses[u.Name]):
 				return "it depends on " + name + ", and " + u.Name + " is not running", nil
 			}
 			if health[u.Name] == host.Unhealthy {

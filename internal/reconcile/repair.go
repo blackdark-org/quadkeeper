@@ -29,7 +29,7 @@ func (p *run) repair(ctx context.Context) error {
 		}
 		var down []string
 		for _, u := range facts.Installed.Units {
-			if u.Run && statuses[u.Name].Down() {
+			if u.Run && statuses[u.Name].Down() && !volumeFinished(u, statuses[u.Name]) {
 				down = append(down, u.Name)
 			}
 		}

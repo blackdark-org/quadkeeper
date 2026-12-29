@@ -121,9 +121,37 @@ func TestJobsAreInstalledButNotRun(t *testing.T) {
 func TestStartsNetworksAndVolumesButNotImages(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	w.apply(repo{"shared/n.network": "[Network]\n", "shared/v.volume": "[Volume]\n", "shared/app.image": "[Image]\nImage=reg.example/app:1\n"})
-	w.expectState("shared", state.Unconfirmed, "")
+	r := repo{"shared/n.network": "[Network]\n", "shared/v.volume": "[Volume]\n", "shared/app.image": "[Image]\nImage=reg.example/app:1\n"}
+	w.apply(r)
+	w.confirm(r)
+	w.expectState("shared", state.Ready, "")
 	w.expectStarts(map[string]int{"n-network.service": 1, "v-volume.service": 1, "app-image.service": 0})
+	if problems := w.status("shared").Problems(); len(problems) != 0 {
+		t.Errorf("status problems %q", problems)
+	}
+}
+
+func TestVolumeUnitOfPodman5StaysActive(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.apply(repo{"shared/v.volume": "[Volume]\n[Service]\nRemainAfterExit=yes\n"})
+	w.expectState("shared", state.Unconfirmed, "")
+	if !w.host.Active("v-volume.service") {
+		t.Error("v-volume.service is not active")
+	}
+}
+
+func TestVolumeThatCannotBeCreated(t *testing.T) {
+	t.Parallel()
+	for reason, behaviour := range map[string]hosttest.Behaviour{
+		"was not ready within 5m0s": {Hangs: true},
+		"v-volume.service failed":   {Crashes: true},
+	} {
+		w := newWorld(t)
+		w.host.Behaviours["v.volume"] = behaviour
+		w.apply(repo{"shared/v.volume": "[Volume]\n"})
+		w.expectState("shared", state.Held, reason)
+	}
 }
 
 func TestPinsImagesByDigest(t *testing.T) {

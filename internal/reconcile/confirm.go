@@ -77,6 +77,7 @@ func judgeLater(installed *state.Installation, units []component.Unit, statuses 
 		switch {
 		case s.Active == "failed":
 			return false, u.Name + " failed after it had started (" + s.Result + ")"
+		case volumeFinished(u, s):
 		case s.Active == "inactive" && !u.OnDemand:
 			return false, u.Name + " stopped after it had started"
 		case s.Restarts > installed.Restarts[u.Name] || s.Sub == "auto-restart":

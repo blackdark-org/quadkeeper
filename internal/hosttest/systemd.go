@@ -189,10 +189,22 @@ func (h *Host) launch(name string, u *unit, at time.Time) {
 	}
 	u.Invocation = fmt.Sprintf("%s-%d", name, u.starts)
 	u.since = at
+	b := h.behaviour(u)
 	u.Active, u.Sub, u.Result = "active", "running", "success"
-	if b := h.behaviour(u); b.Hangs || b.NotifyHealthy {
+	switch {
+	case b.Hangs || b.NotifyHealthy || b.Crashes && isInactiveAfterSuccess(u.text):
 		u.Active, u.Sub = "activating", "start"
+	case isInactiveAfterSuccess(u.text):
+		u.forget()
 	}
+}
+
+func (u *unit) forget() {
+	u.Active, u.Sub, u.Invocation = "inactive", "dead", ""
+}
+
+func isInactiveAfterSuccess(text string) bool {
+	return strings.Contains(text, "Type=oneshot\n") && !strings.Contains(text, "RemainAfterExit=yes\n")
 }
 
 // advance brings a unit to the current time.

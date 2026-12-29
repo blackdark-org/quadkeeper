@@ -90,7 +90,7 @@ func (c Component) Units(generated Generated) ([]Unit, error) {
 		units = append(units, Unit{
 			Source:    f.Path,
 			Name:      name,
-			Run:       merged.Last("Service", "Type") != "oneshot" || slices.Contains([]string{".network", ".volume"}, path.Ext(f.Path)),
+			Run:       merged.Last("Service", "Type") != "oneshot" || IsResource(f.Path),
 			Enable:    kind == Plain && installs[name],
 			Activates: target,
 		})

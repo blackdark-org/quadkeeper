@@ -62,6 +62,12 @@ func TestComponentWaitsOnlyWhileADependencyIsDown(t *testing.T) {
 		w.apply(checked.with(newApp))
 		w.expectState("app", state.Pending, "web.service is unhealthy")
 	})
+	t.Run("finished volume", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t)
+		w.apply(dependent.with(repo{"web/v.volume": "[Volume]\n"}).without("web/web.container"))
+		w.expectState("app", state.Unconfirmed, "")
+	})
 	t.Run("rolled back", func(t *testing.T) {
 		t.Parallel()
 		w := newWorld(t)
