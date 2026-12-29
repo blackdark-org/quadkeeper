@@ -13,7 +13,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/unitfile"
 )
 
-// createResource does what a network or volume unit does: it leaves one that already exists as it is.
 func (h *Host) createResource(text string) {
 	unit, _ := unitfile.Parse([]byte(text))
 	file := path.Base(unit.Last("Unit", "SourcePath"))
@@ -24,7 +23,6 @@ func (h *Host) createResource(text string) {
 	}
 }
 
-// missesNetwork tells whether a container names a network as Podman does that does not exist.
 func (h *Host) missesNetwork(text string) bool {
 	unit, _ := unitfile.Parse([]byte(text))
 	name := unit.Last("Container", "Network")
@@ -84,7 +82,6 @@ func (h *Host) ReleaseImage(ctx context.Context, image string) error {
 
 func (h *Host) KeptImages(context.Context) (map[string]bool, error) { return maps.Clone(h.Kept), nil }
 
-// Prune deletes all images that no container uses and makes the registry unreachable.
 func (h *Host) Prune() {
 	maps.DeleteFunc(h.Local, func(name, digest string) bool {
 		for _, u := range h.units {

@@ -16,7 +16,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// inbox collects what a run sends, as "component: previous > now".
 type inbox struct {
 	world *world
 	got   []string
@@ -38,7 +37,6 @@ func (w *world) subscribe() *inbox {
 	return i
 }
 
-// expect compares and forgets what was sent since the last call.
 func (i *inbox) expect(want ...string) {
 	i.world.Helper()
 	if !slices.Equal(i.got, want) {

@@ -13,11 +13,9 @@ import (
 )
 
 type Podman struct {
-	// Home is what systemd puts in place of %h.
 	Home string
 }
 
-// Entries of an .image file that matter for the download, and the matching option of podman pull.
 var pullOptions = map[string]string{
 	"AuthFile": "--authfile", "CertDir": "--cert-dir", "Creds": "--creds", "TLSVerify": "--tls-verify",
 	"Arch": "--arch", "OS": "--os", "Variant": "--variant",
@@ -31,7 +29,6 @@ func (Podman) Exists(ctx context.Context, reference string) (bool, error) {
 	return err == nil, err
 }
 
-// pullTimeout is enough for a large image on a slow line.
 const pullTimeout = time.Hour
 
 func (p Podman) Pull(ctx context.Context, image component.Image, reference string) error {
@@ -53,7 +50,6 @@ func (p Podman) pullArguments(image component.Image, reference string) []string 
 }
 
 type Image struct {
-	// Digest is the name of the image with its digest in place of the tag.
 	Digest      string
 	Healthcheck bool
 }
@@ -87,7 +83,6 @@ func parseImage(text, reference string) (Image, error) {
 	return image, err
 }
 
-// Secret is what quadkeeper notes on a Podman secret. Both are empty for a secret that is not its own.
 type Secret struct{ Component, Hash string }
 
 const (
@@ -95,7 +90,7 @@ const (
 	hashLabel      = "quadkeeper.hash"
 )
 
-// Secrets describes all Podman secrets of the user by name. It asks for them by ID, because names can contain spaces.
+// Secrets asks for the secrets by ID, because names can contain spaces.
 func (Podman) Secrets(ctx context.Context) (map[string]Secret, error) {
 	list, err := run(ctx, nil, "podman", "secret", "ls", "--format={{.ID}}")
 	if err != nil {
@@ -129,7 +124,7 @@ func parseSecrets(text string) (map[string]Secret, error) {
 	return secrets, nil
 }
 
-// SaveSecret creates or replaces a secret. The value goes through standard input, because other users can see arguments.
+// SaveSecret passes the value through standard input, because other users can see arguments.
 func (Podman) SaveSecret(ctx context.Context, name string, secret Secret, value []byte) error {
 	_, err := runWithInput(ctx, value, "podman", "secret", "create", "--replace",
 		"--label="+componentLabel+"="+secret.Component, "--label="+hashLabel+"="+secret.Hash, "--", name, "-")
@@ -153,7 +148,6 @@ func (Podman) ResourceExists(ctx context.Context, isNetwork bool, name string) (
 	return err == nil, err
 }
 
-// NetworkUsers returns the units of all containers on a network, and the names of containers without one.
 func (Podman) NetworkUsers(ctx context.Context, name string) ([]string, error) {
 	out, err := run(ctx, nil, "podman", "ps", "--all", "--filter=network="+name, "--format=json")
 	if err != nil {
@@ -231,7 +225,6 @@ const (
 	Starting  Health = "starting"
 )
 
-// Health returns the result of the healthchecks of running containers, by the unit that started them.
 func (Podman) Health(ctx context.Context) (map[string]Health, error) {
 	out, err := run(ctx, nil, "podman", "ps", "--filter=label="+unitLabel, "--format=json")
 	if err != nil {

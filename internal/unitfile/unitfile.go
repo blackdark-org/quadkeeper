@@ -1,4 +1,3 @@
-// Package unitfile reads systemd unit files and Quadlet files.
 package unitfile
 
 import (
@@ -9,7 +8,6 @@ import (
 
 type Entry struct{ Section, Key, Value string }
 
-// File holds the entries of one unit in order. Append the entries of its drop-ins to get the merged unit.
 type File []Entry
 
 func Parse(data []byte) (File, error) {
@@ -58,7 +56,6 @@ func (f File) HasSection(section string) bool {
 	return slices.ContainsFunc(f, func(e Entry) bool { return e.Section == section })
 }
 
-// Last returns the value that counts for a key that takes one value.
 func (f File) Last(section, key string) string {
 	value := ""
 	for _, e := range f {

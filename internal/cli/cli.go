@@ -1,4 +1,3 @@
-// Package cli is the command line of quadkeeper.
 package cli
 
 import (
@@ -41,7 +40,6 @@ const (
 	exitUsage     = 2
 )
 
-// Main runs one command and returns the exit code.
 func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)

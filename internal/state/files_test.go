@@ -19,7 +19,6 @@ func TestPartialFileOfAKilledRunIsRemoved(t *testing.T) {
 		if err := InstallFiles(dir, []component.File{f}); err != nil {
 			t.Fatal(err)
 		}
-		// A container could even make a directory of this name.
 		if err := os.MkdirAll(filepath.Join(dir, temporaryName(f.Path), "x"), 0o700); err != nil {
 			t.Fatal(err)
 		}

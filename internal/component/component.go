@@ -1,4 +1,3 @@
-// Package component describes the files of one component and what they mean to systemd.
 package component
 
 import (
@@ -18,25 +17,21 @@ import (
 const (
 	settingsFile = "component.toml"
 	// Drop-ins apply in the order of their names, so this one has to sort last.
-	pinFile = "zzz-quadkeeper-image.conf"
-	// ReservedPrefix starts the names of files that are still being written.
+	pinFile        = "zzz-quadkeeper-image.conf"
 	ReservedPrefix = ".quadkeeper-"
 )
 
 type File struct {
-	// Path is relative to the component. Podman secrets have one as well, see secretPath.
 	Path string
 	Exec bool
 	Data []byte
 }
 
 type Component struct {
-	Name string
-	// Files are sorted by path.
+	Name     string
 	Files    []File
 	Settings Settings
-	// Problem says why the files cannot be used, as far as the repository alone shows it.
-	Problem string
+	Problem  string
 }
 
 type Kind int
@@ -68,8 +63,6 @@ var (
 	validName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
-// New builds a component from its rendered files. problem is set when something is wrong with them already.
-// secret returns the value for a key of the instance's secrets.
 func New(name string, files []File, problem string, secret func(key string) ([]byte, error)) Component {
 	c := Component{Name: name, Settings: DefaultSettings, Problem: problem}
 	for _, f := range files {
@@ -147,7 +140,6 @@ func (c Component) check() string {
 	return c.checkRestartOn()
 }
 
-// pathAsName finds a key whose value Podman's generator uses as a file name although it leads to another directory.
 // Podman skips comments and empty lines inside a continued value.
 func pathAsName(text string) string {
 	var joined strings.Builder
@@ -179,7 +171,7 @@ func (c Component) checkRestartOn() string {
 	return ""
 }
 
-// Classify tells where a file belongs. Quadlet searches its directories recursively, systemd does not.
+// Quadlet searches its directories recursively, systemd does not.
 func Classify(p string) Kind {
 	if strings.HasPrefix(p, secretDir+"/") {
 		return PodmanSecret
@@ -203,7 +195,6 @@ func Classify(p string) Kind {
 	return Config
 }
 
-// MisplacedUnits returns files that look like systemd units but are installed as config files.
 func (c Component) MisplacedUnits() []string {
 	return slices.DeleteFunc(c.Paths(), func(p string) bool {
 		ext := path.Ext(p)
@@ -222,7 +213,6 @@ func (c Component) File(p string) (File, bool) {
 	return c.Files[i], true
 }
 
-// HasQuadlet tells whether one of the Quadlet files has this name.
 func (c Component) HasQuadlet(name string) bool {
 	return slices.ContainsFunc(c.Files, func(f File) bool { return path.Base(f.Path) == name && Classify(f.Path) == Quadlet })
 }
@@ -235,7 +225,6 @@ func (c Component) Paths() []string {
 	return paths
 }
 
-// Claims returns the names among files that only one component of an instance can use.
 func Claims(files []string) []string {
 	var names []string
 	for _, p := range files {
@@ -249,7 +238,7 @@ func Claims(files []string) []string {
 	return names
 }
 
-// Version identifies the content. The key keeps secret values from being guessed from it.
+// The key keeps secret values from being guessed from the version.
 func (c Component) Version(key []byte) string {
 	mac := hmac.New(sha256.New, key)
 	for _, f := range c.Files {

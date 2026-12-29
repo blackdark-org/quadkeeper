@@ -12,13 +12,11 @@ import (
 )
 
 type Status struct {
-	User string `json:"user"`
-	// Commit is empty before the first run.
-	Commit     string        `json:"commit"`
-	FetchError string        `json:"fetch_error,omitempty"`
-	LastRun    time.Time     `json:"last_run,omitzero"`
-	Duration   time.Duration `json:"duration_ns"`
-	// Errors are problems of the last run besides the states of components.
+	User       string            `json:"user"`
+	Commit     string            `json:"commit"`
+	FetchError string            `json:"fetch_error,omitempty"`
+	LastRun    time.Time         `json:"last_run,omitzero"`
+	Duration   time.Duration     `json:"duration_ns"`
 	Errors     []string          `json:"errors,omitempty"`
 	Unsent     int               `json:"unsent_notifications"`
 	Components []ComponentStatus `json:"components"`
@@ -35,13 +33,11 @@ type ComponentStatus struct {
 }
 
 type ServiceStatus struct {
-	Name string `json:"name"`
-	// IsJob is set for what only runs from time to time, for example a backup that a timer starts.
+	Name    string      `json:"name"`
 	IsJob   bool        `json:"job,omitempty"`
 	Running bool        `json:"running"`
 	Health  host.Health `json:"health,omitempty"`
-	// Problem says what is wrong with the service, for example "is unhealthy".
-	Problem string `json:"problem,omitempty"`
+	Problem string      `json:"problem,omitempty"`
 }
 
 func (c ComponentStatus) Problems() []string {
@@ -58,7 +54,6 @@ func (c ComponentStatus) NeedsAttention() bool {
 	return state.Condition{Status: c.State, Problems: c.Problems()}.NeedsAttention()
 }
 
-// NeedsAttention tells whether something is not as Git describes it.
 func (s Status) NeedsAttention() bool {
 	return s.FetchError != "" || len(s.Errors) > 0 || slices.ContainsFunc(s.Components, ComponentStatus.NeedsAttention)
 }

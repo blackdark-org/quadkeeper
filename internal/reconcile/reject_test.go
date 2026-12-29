@@ -280,7 +280,7 @@ func TestFilesAreProtectedButReadableInContainers(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	for _, dir := range []string{w.quadletFile("web"), w.host.Paths.State, w.host.Paths.Runtime} {
-		w.must(os.MkdirAll(dir, 0o755)) // someone made them before the first run
+		w.must(os.MkdirAll(dir, 0o755))
 	}
 	r := repo{"web/web.container": container("app:1"), "web/conf/a": "1"}
 	w.apply(r)
@@ -297,7 +297,7 @@ func TestFilesAreProtectedButReadableInContainers(t *testing.T) {
 	}
 
 	w.must(os.Chmod(w.quadletFile("web/conf/a"), 0o600))
-	w.must(os.Mkdir(filepath.Join(w.host.Paths.Runtime, "staging"), 0o700)) // left by a killed run
+	w.must(os.Mkdir(filepath.Join(w.host.Paths.Runtime, "staging"), 0o700))
 	w.apply(r)
 	if w.exists(filepath.Join(w.host.Paths.Runtime, "staging")) {
 		t.Error("staging files of an earlier run are left")

@@ -12,7 +12,6 @@ import (
 
 var errLocked = errors.New("another run of this instance is active")
 
-// Lock keeps other runs of the instance out. The kernel releases it when the process ends, however that happens.
 func Lock(dir string) (unlock func(), err error) {
 	if err := errors.Join(os.MkdirAll(dir, 0o700), os.Chmod(dir, 0o700)); err != nil {
 		return nil, err
@@ -31,7 +30,6 @@ func Lock(dir string) (unlock func(), err error) {
 	return func() { _ = f.Close() }, nil
 }
 
-// WaitForLock is Lock for commands that are quick themselves and can wait for a run to end.
 func WaitForLock(ctx context.Context, dir string) (unlock func(), err error) {
 	for {
 		unlock, err := Lock(dir)
@@ -46,7 +44,6 @@ func WaitForLock(ctx context.Context, dir string) (unlock func(), err error) {
 	}
 }
 
-// Boot identifies the time since the runtime directory was last emptied, which happens at every boot.
 // The boot ID of the kernel does not work in a container.
 func Boot(dir string) (string, error) {
 	file := filepath.Join(dir, "boot")

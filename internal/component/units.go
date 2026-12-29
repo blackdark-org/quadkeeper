@@ -10,36 +10,26 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/unitfile"
 )
 
-// Unit is a systemd unit that a component brings along.
 type Unit struct {
-	// Source is the file in the component that defines it.
-	Source string `json:"source"`
-	Name   string `json:"name"`
-	// Run is false for jobs, which only their trigger starts, for services on demand and for image units.
-	Run bool `json:"run"`
-	// OnDemand is true for services that a socket starts when someone connects, and that may stop again.
-	OnDemand bool `json:"on_demand,omitempty"`
-	// Activates is the service that a socket starts.
+	Source    string `json:"source"`
+	Name      string `json:"name"`
+	Run       bool   `json:"run"`
+	OnDemand  bool   `json:"on_demand,omitempty"`
 	Activates string `json:"activates,omitempty"`
-	// Enable is true for plain units with an [Install] section. Quadlet's generator handles its own.
-	Enable bool `json:"enable,omitempty"`
-	// Healthcheck is true for containers that Podman checks, by the unit or by the image.
+	// Enable is only for plain units, because Quadlet's generator handles its own.
+	Enable      bool `json:"enable,omitempty"`
 	Healthcheck bool `json:"healthcheck,omitempty"`
 }
 
-// IsImage is true for units that only download an image.
 func (u Unit) IsImage() bool { return path.Ext(u.Source) == ".image" }
 
-// Settles tells whether the unit has to stay up for a while to count as working. The others are done once they are active.
 func (u Unit) Settles() bool {
 	return !u.Healthcheck && slices.Contains([]string{".container", ".pod", ".service"}, path.Ext(u.Source))
 }
 
-// IsChecked is true for services whose health decides about a version.
 func (u Unit) IsChecked() bool { return u.Run || u.OnDemand }
 
-// WithSockets adds to picked the service of every socket in it, and the other sockets of these services: systemd refuses
-// to start a socket while its service runs, so they have to be restarted together.
+// systemd refuses to start a socket while its service runs, so they have to be restarted together.
 func WithSockets(units []Unit, picked map[string]bool) {
 	services := map[string]bool{}
 	for _, u := range units {
@@ -54,7 +44,6 @@ func WithSockets(units []Unit, picked map[string]bool) {
 	}
 }
 
-// Generated maps the path of each Quadlet file to the unit Podman generated from it.
 type Generated map[string]GeneratedUnit
 
 type GeneratedUnit struct {
@@ -62,7 +51,6 @@ type GeneratedUnit struct {
 	Text []byte
 }
 
-// Units lists all units of the component, given what Podman generated from its Quadlet files.
 func (c Component) Units(generated Generated) ([]Unit, error) {
 	var units []Unit
 	triggered, activated, installs := map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -124,7 +112,7 @@ func (c Component) merge(text []byte, dropInDir string) (unitfile.File, error) {
 	return merged, nil
 }
 
-// triggers returns the unit that a timer, path or socket starts. A socket with Accept= starts instances of a template.
+// A socket with Accept= starts instances of a template.
 func triggers(name string, unit unitfile.File) string {
 	ext := path.Ext(name)
 	explicit := ""
@@ -147,8 +135,6 @@ func triggers(name string, unit unitfile.File) string {
 	return strings.TrimSuffix(name, ext) + ".service"
 }
 
-// Affected returns the names of units that have to restart when the component changes from old to c.
-// restartOn names further files for some units, and dirs are the names units can use for the directory of its config files.
 func (c Component) Affected(old Component, units []Unit, restartOn map[string][]string, dirs []string) map[string]bool {
 	changed := map[string]bool{}
 	for _, f := range c.Files {
@@ -211,7 +197,6 @@ func (c Component) unitChanged(u Unit, changed map[string]bool, restartOn []stri
 	return false
 }
 
-// usesSecret finds Secret=name in Quadlet files and --secret name in command lines.
 func usesSecret(text, name string) bool {
 	for line := range strings.Lines(text) {
 		if strings.Contains(strings.ToLower(line), "secret") && slices.Contains(referenceSeparators.Split(line, -1), name) {

@@ -11,7 +11,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/host"
 )
 
-// podmanSecrets returns the Podman secrets on the host. They are read once per run and kept up to date after that.
 func (p *run) podmanSecrets(ctx context.Context) (map[string]host.Secret, error) {
 	if p.secrets == nil {
 		secrets, err := p.Podman.Secrets(ctx)
@@ -23,7 +22,7 @@ func (p *run) podmanSecrets(ctx context.Context) (map[string]host.Secret, error)
 	return p.secrets, nil
 }
 
-// describeSecret returns what Podman should store next to the value. The hash is keyed for the reason in component.Version.
+// The hash is keyed for the reason in component.Version.
 func (p *run) describeSecret(name string, f component.File) host.Secret {
 	mac := hmac.New(sha256.New, p.state.VersionKey)
 	mac.Write([]byte(f.Path + "\x00"))

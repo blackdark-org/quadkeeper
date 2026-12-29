@@ -1,4 +1,3 @@
-// Package notify tells people about changes through an Apprise API server.
 package notify
 
 import (
@@ -22,16 +21,12 @@ import (
 var ErrPartly = errors.New("Apprise could not reach every service")
 
 type Apprise struct {
-	// URL is the address to post to, for example http://apprise:8000/notify/home. URLFile names a file that holds it.
-	URL     string
-	URLFile string
-	Tag     string
-	// OnlyProblems leaves out changes that are neither a problem nor the end of one.
+	URL          string
+	URLFile      string
+	Tag          string
 	OnlyProblems bool
-	// Sender says which host and user the message is about.
-	Sender string
-	// Repository is the address of the Git repository. It is used to link commits.
-	Repository string
+	Sender       string
+	Repository   string
 }
 
 type message struct {
@@ -44,7 +39,6 @@ type message struct {
 
 var client = http.Client{Timeout: 15 * time.Second}
 
-// Send puts all changes into one message.
 func (a Apprise) Send(ctx context.Context, changes []state.Change) error {
 	if a.OnlyProblems {
 		changes = slices.DeleteFunc(slices.Clone(changes), func(c state.Change) bool {

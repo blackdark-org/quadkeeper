@@ -8,7 +8,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// Retry lets the next run try the failed version again.
 func (r *Runner) Retry(ctx context.Context, name string) error {
 	return r.change(ctx, name, func(facts *state.Component) error {
 		if s := facts.Status(); s != state.RolledBack && s != state.Held {
@@ -19,7 +18,6 @@ func (r *Runner) Retry(ctx context.Context, name string) error {
 	})
 }
 
-// Recreate allows the next run to replace the networks that the pending version changes.
 func (r *Runner) Recreate(ctx context.Context, name string) error {
 	return r.change(ctx, name, func(facts *state.Component) error {
 		if s := facts.Status(); s != state.Pending {
@@ -30,7 +28,6 @@ func (r *Runner) Recreate(ctx context.Context, name string) error {
 	})
 }
 
-// Suspend makes runs leave the component alone until Resume.
 func (r *Runner) Suspend(ctx context.Context, name string) error {
 	return r.change(ctx, name, func(facts *state.Component) error {
 		facts.Suspended = true

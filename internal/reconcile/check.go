@@ -14,11 +14,10 @@ import (
 
 const (
 	pollInterval = 200 * time.Millisecond
-	// stopLimit bounds the wait for old processes. systemd kills them after TimeoutStopSec, which is up to the unit.
+	// systemd kills old processes after TimeoutStopSec, which is up to the unit.
 	stopLimit = 10 * time.Minute
 )
 
-// check is the first check of a set of units.
 type check struct {
 	units []component.Unit
 	// started are the units that were just told to start. Until they have a new process, systemd describes the old one.
@@ -28,23 +27,17 @@ type check struct {
 	timeout time.Duration
 	// afterBoot accepts restarts, because services often wait for each other that way during a boot.
 	afterBoot bool
-	// upSince is when each unit was first seen active.
-	upSince map[string]time.Time
+	upSince   map[string]time.Time
 }
 
-// launch says what start has to do.
 type launch struct {
-	units    []component.Unit
-	affected map[string]bool
-	settings component.Settings
-	// afterBoot accepts restarts, see check.
+	units     []component.Unit
+	affected  map[string]bool
+	settings  component.Settings
 	afterBoot bool
-	// others are units of other components that are started if they do not run, but not checked.
-	others []string
+	others    []string
 }
 
-// start restarts the affected units, starts those that do not run, and checks all of them.
-// It returns why the check failed, if it did.
 func (p *run) start(ctx context.Context, l launch) (string, error) {
 	var enable, restart, start []string
 	c := check{settle: l.settings.Settle, timeout: l.settings.Timeout, afterBoot: l.afterBoot, upSince: map[string]time.Time{}}
@@ -68,7 +61,7 @@ func (p *run) start(ctx context.Context, l launch) (string, error) {
 	for _, u := range units {
 		s := c.before[u.Name]
 		if u.OnDemand && s.Active == "inactive" && !l.affected[u.Name] {
-			continue // it waits for a connection
+			continue
 		}
 		c.units = append(c.units, u)
 		switch {
@@ -95,7 +88,6 @@ func (p *run) start(ctx context.Context, l launch) (string, error) {
 	return p.wait(ctx, c)
 }
 
-// stopForSockets stops running services that keep one of their sockets from starting, together with all their sockets.
 func (p *run) stopForSockets(ctx context.Context, units []component.Unit, before map[string]host.UnitStatus, affected map[string]bool) (map[string]bool, error) {
 	stopped := map[string]bool{}
 	for _, u := range units {
@@ -115,7 +107,6 @@ func socketsFirst(units []component.Unit) []component.Unit {
 	return sorted
 }
 
-// refusal turns the error of a command into a failed check, unless the command failed because the run was told to stop.
 func refusal(ctx context.Context, err error) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
@@ -135,9 +126,8 @@ func (p *run) startOthers(ctx context.Context, units []string) error {
 	return p.Systemd.Start(ctx, down...)
 }
 
-// stopUnstable stops the affected units that systemd may be about to restart by itself. A reload gives a waiting restart
-// the RestartSec of the next version, so systemd could start that version before quadkeeper does, and its restart
-// counter would then speak against the next version. It returns why a unit did not stop.
+// A reload gives a waiting restart the RestartSec of the next version, so systemd could start that version before
+// quadkeeper does, and its restart counter would then speak against the next version.
 func (p *run) stopUnstable(ctx context.Context, installed *state.Installation, units []component.Unit, affected map[string]bool) (string, error) {
 	units = socketsFirst(checked(units))
 	statuses, err := p.Systemd.Show(ctx, names(units)...)
@@ -263,7 +253,6 @@ func volumeFinished(u component.Unit, s host.UnitStatus) bool {
 	return component.IsVolume(u.Source) && s.Down() && s.Result == "success"
 }
 
-// isOld tells whether systemd still describes the process from before the start.
 func (c check) isOld(u component.Unit, s host.UnitStatus) bool {
 	return slices.Contains(c.started, u.Name) && s.Invocation == c.before[u.Name].Invocation
 }
@@ -285,7 +274,6 @@ func names(units []component.Unit) []string {
 	return names
 }
 
-// checked returns the units whose health decides about a version.
 func checked(units []component.Unit) []component.Unit {
 	return slices.DeleteFunc(slices.Clone(units), func(u component.Unit) bool { return !u.IsChecked() })
 }

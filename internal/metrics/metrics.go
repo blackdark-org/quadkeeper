@@ -1,4 +1,3 @@
-// Package metrics describes an instance in the text format of Prometheus.
 package metrics
 
 import (
@@ -16,7 +15,7 @@ const ContentType = "text/plain; version=0.0.4; charset=utf-8"
 
 var states = []state.Status{state.Ready, state.Unconfirmed, state.Pending, state.RolledBack, state.Held, state.Suspended}
 
-// writer adds the user to every sample. The files of several users of a host can then be collected together.
+// Every sample names the user, so that the files of several users of a host can be collected together.
 type writer struct {
 	bytes.Buffer
 	user string
@@ -30,7 +29,6 @@ func (w *writer) metric(name, kind, help string) {
 
 var escape = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 
-// sample takes the labels as names and values in turn.
 func (w *writer) sample(value float64, labels ...string) {
 	fmt.Fprintf(w, `%s{user="%s"`, w.name, escape.Replace(w.user))
 	for i := 0; i < len(labels); i += 2 {

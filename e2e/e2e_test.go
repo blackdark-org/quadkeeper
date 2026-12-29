@@ -53,7 +53,6 @@ func TestInstallUpdateRemove(t *testing.T) {
 	i.expect("job", i.property("e2e-job.service", "ActiveState"), "inactive")
 	i.expectContains("image", i.property("e2e-web.service", "ExecStart"), registry+"/app@sha256:")
 
-	// From here on nothing may need the registry.
 	stopRegistry()
 	web, worker := i.property("e2e-web.service", "InvocationID"), i.property("e2e-worker.service", "InvocationID")
 	i.mustRun()
@@ -250,7 +249,6 @@ func TestRejectedComponents(t *testing.T) {
 	}
 }
 
-// quick makes a component pass its checks fast.
 const quick = "[health]\nsettle = \"500ms\"\ntimeout = \"20s\"\nconfirm_after = \"100ms\"\n"
 
 const sleeper = "[Service]\nTimeoutStopSec=1\nExecStart=/usr/bin/sleep infinity\n"
@@ -408,7 +406,6 @@ func TestRollbackAfterPruneWithoutRegistry(t *testing.T) {
 	i.expect("protected images after the rollback", keepers(), "")
 }
 
-// installPackaged installs units from packaging with a settings file.
 func (i *instance) installPackaged(settings string, names ...string) {
 	units, config, packaged := "/etc/systemd/system/", "/etc/quadkeeper", "/usr/local/bin/systemd/system/"
 	if !isRoot {
@@ -433,7 +430,6 @@ func (i *instance) installPackaged(settings string, names ...string) {
 	})
 }
 
-// The units in packaging run quadkeeper with a settings file and a repository that has to be fetched.
 func TestTimer(t *testing.T) {
 	i := newInstance(t)
 	metrics := t.TempDir() + "/quadkeeper.prom"

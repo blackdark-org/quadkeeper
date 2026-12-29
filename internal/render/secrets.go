@@ -10,7 +10,6 @@ import (
 
 var errNotEncrypted = errors.New("the file is not encrypted with SOPS")
 
-// Decrypt opens a SOPS file. SOPS finds the key through its usual environment variables.
 func Decrypt(text []byte) ([]byte, error) {
 	plain, err := decrypt.Data(text, "yaml")
 	var aboutKeys sops.UserError
@@ -26,7 +25,6 @@ func Decrypt(text []byte) ([]byte, error) {
 	}
 }
 
-// Encrypted returns a SOPS file with its values still encrypted. That is enough to check which secrets exist.
 func Encrypted(text []byte) ([]byte, error) {
 	var content map[string]any
 	if yaml.Unmarshal(text, &content) != nil {

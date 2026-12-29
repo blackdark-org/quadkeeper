@@ -20,7 +20,6 @@ var (
 
 const hold = "on_failure = \"hold\"\n"
 
-// confirmed returns a world in which v1 is the last good version and app:2 behaves as given.
 func confirmed(t *testing.T, app2 hosttest.Behaviour) *world {
 	w := newWorld(t)
 	if app2 != (hosttest.Behaviour{}) {
@@ -44,7 +43,7 @@ func TestFailedFirstCheckRollsBackInTheSameRun(t *testing.T) {
 	const second = time.Second
 	tests := map[string]struct {
 		app2   hosttest.Behaviour
-		image  string // extra lines for the unit
+		image  string
 		reason string
 		within time.Duration
 	}{
@@ -75,7 +74,7 @@ func TestFailedFirstCheckRollsBackInTheSameRun(t *testing.T) {
 
 			starts := w.host.Starts("web.service")
 			w.confirm(v2.with(repo{"web/web.container": container("app:2", test.image), "web/conf": "2", "db/db.container": container("db:1", "Exec=new")}))
-			w.expectStarts(map[string]int{"web.service": starts}) // not tried again
+			w.expectStarts(map[string]int{"web.service": starts})
 		})
 	}
 }
@@ -324,7 +323,6 @@ func TestErrorInOneComponentDoesNotStopTheOthers(t *testing.T) {
 	w.expectRuns("web.service", "@sha256:app2")
 }
 
-// tryStopped tells the run to stop at its nth change, as systemctl stop does.
 func (w *world) tryStopped(n int, r repo) (finished bool) {
 	w.Helper()
 	ctx, stop := context.WithCancel(w.Context())

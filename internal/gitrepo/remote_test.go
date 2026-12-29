@@ -29,7 +29,6 @@ func gitCommand(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// origin is a repository on a server. push replaces the file "file" and returns the commit.
 func origin(t *testing.T) (dir string, push func(content string) string) {
 	dir = filepath.Join(t.TempDir(), "origin")
 	if err := os.Mkdir(dir, 0o755); err != nil {
@@ -44,7 +43,6 @@ func origin(t *testing.T) (dir string, push func(content string) string) {
 	}
 }
 
-// serveHTTP offers dir through Git's own server program, for user me with the password secret.
 func serveHTTP(t *testing.T, dir string) *httptest.Server {
 	backend := &cgi.Handler{
 		Path: filepath.Join(gitCommand(t, dir, "--exec-path"), "git-http-backend"),
@@ -166,7 +164,6 @@ func TestRemoteOverSSH(t *testing.T) {
 	expectRead(t, r, commit, "one")
 }
 
-// serveSSH answers the one command that a fetch needs, with Git's own program.
 func serveSSH(t *testing.T, dir string, hostKey ssh.Signer, client ssh.PublicKey) (address string) {
 	config := &ssh.ServerConfig{PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		if meta.User() != "deploy" || string(key.Marshal()) != string(client.Marshal()) {

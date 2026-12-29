@@ -9,21 +9,15 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/unitfile"
 )
 
-// Image is an image that a container of the component runs.
 type Image struct {
-	// Reference is what the unit names, with a tag or a digest.
-	Reference string
-	// Options are the entries of the .image files that say how to download it.
-	Options unitfile.File
-	// Containers are the paths of the .container files that use it.
+	Reference  string
+	Options    unitfile.File
 	Containers []string
-	// LocalOnly is set when all of them forbid downloads.
-	LocalOnly bool
+	LocalOnly  bool
 }
 
 func (i Image) UsedBy(container string) bool { return slices.Contains(i.Containers, container) }
 
-// Images lists the images of all containers. all holds every component, because an .image file may belong to another one.
 func (c Component) Images(all []Component) ([]Image, error) {
 	var images []Image
 	for _, f := range c.Files {
@@ -73,7 +67,6 @@ func (c Component) quadlet(source string) (unitfile.File, error) {
 	return c.merge(f.Data, source+".d")
 }
 
-// HasHealthcheck tells whether Podman checks the container that source defines.
 func (c Component) HasHealthcheck(source string, inImage bool) bool {
 	unit, err := c.quadlet(source)
 	if err != nil {
@@ -91,7 +84,6 @@ func (c Component) HasHealthcheck(source string, inImage bool) bool {
 
 func HasDigest(reference string) bool { return strings.Contains(reference, "@") }
 
-// Pinned returns the component with a drop-in for each container that does not name its image by digest itself.
 func (c Component) Pinned(images []Image, digests map[string]string) Component {
 	files := slices.Clone(c.Files)
 	for _, image := range images {
@@ -110,7 +102,6 @@ func (c Component) Pinned(images []Image, digests map[string]string) Component {
 	return c
 }
 
-// Unpinned undoes Pinned, so that Images returns what the units name.
 func (c Component) Unpinned() Component {
 	c.Files = slices.DeleteFunc(slices.Clone(c.Files), func(f File) bool { return path.Base(f.Path) == pinFile })
 	return c

@@ -9,7 +9,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/component"
 )
 
-// validate returns why components cannot be installed, by name. The others get their units set in p.units.
 func (p *run) validate(ctx context.Context, pending []component.Component) (map[string]string, error) {
 	reasons := map[string]string{}
 	installed := map[string]component.Component{}
@@ -20,7 +19,6 @@ func (p *run) validate(ctx context.Context, pending []component.Component) (map[
 		}
 		installed[name] = c
 	}
-	// An error in one component does not stop the others, see each.
 	checkEach := func(check func(c component.Component) (string, error)) error {
 		for _, c := range pending {
 			if p.errs[c.Name] != nil || reasons[c.Name] != "" {
@@ -48,7 +46,6 @@ func (p *run) validate(ctx context.Context, pending []component.Component) (map[
 	return reasons, checkEach(func(c component.Component) (string, error) { return p.foreignUnit(ctx, c, p.units[c.Name]) })
 }
 
-// checkTogether adds to reasons what Podman and systemd find wrong when all components are in place, and sets p.units.
 // A rejected component stays as it is, so the others have to work with its installed version. That can reject more of
 // them, for example one that uses a network only the new version has.
 func (p *run) checkTogether(ctx context.Context, pending []component.Component, installed map[string]component.Component, reasons map[string]string) error {
@@ -83,7 +80,6 @@ func (p *run) checkTogether(ctx context.Context, pending []component.Component, 
 	}
 }
 
-// checkFiles compares the files of c with the other components and with what is on the host.
 func (p *run) checkFiles(ctx context.Context, c, installed component.Component) (string, error) {
 	if c.Problem != "" {
 		return c.Problem, nil
@@ -114,7 +110,6 @@ func (p *run) checkFiles(ctx context.Context, c, installed component.Component) 
 	return file + " already exists and was not installed by quadkeeper", nil
 }
 
-// conflict finds what does not fit together: names that are used twice, and dependencies that cannot work.
 func conflict(c component.Component, all []component.Component) string {
 	if reason := c.CheckDependencies(all); reason != "" {
 		return reason

@@ -15,7 +15,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/component"
 )
 
-// PrivateDir makes sure that dir exists and that only the user can enter it.
 func PrivateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -23,8 +22,7 @@ func PrivateDir(dir string) error {
 	return os.Chmod(dir, 0o700)
 }
 
-// openRoot fails for everything but a directory. The slash makes the kernel check that before it opens a named pipe, which
-// would wait for a writer.
+// openRoot adds a slash so that the kernel refuses a named pipe. Opening one would wait for a writer.
 func openRoot(dir string) (*os.Root, error) { return os.OpenRoot(dir + "/") }
 
 // WriteFile replaces a file so that a kill or a power cut leaves the old or the new content, never a part of it.
@@ -124,7 +122,6 @@ func InstallFiles(dir string, files []component.File) error {
 	})
 }
 
-// WriteTemporary is writeFiles without protection against a power cut, which makes it much faster.
 func WriteTemporary(dir string, files []component.File) error {
 	if err := PrivateDir(dir); err != nil {
 		return err
@@ -170,12 +167,10 @@ func makeReadable(root *os.Root, dir string) error {
 	return root.Chmod(dir, 0o755)
 }
 
-// IsMissing tells whether err says that there is no such file, also when one of its directories is a file.
 func IsMissing(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
-// IsInstalled tells whether the file below dir is exactly f.
 func IsInstalled(dir string, f component.File) (bool, error) {
 	root, err := openRoot(dir)
 	if IsMissing(err) {
@@ -211,7 +206,6 @@ func IsInstalled(dir string, f component.File) (bool, error) {
 	return string(data) == string(f.Data), err
 }
 
-// DeleteFile deletes a file below dir and the directories that are empty after that, but not dir itself.
 // A directory in place of the file is left alone: it belongs to the next version, or to someone else.
 func DeleteFile(dir, name string) error {
 	root, err := openRoot(dir)

@@ -10,7 +10,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// mounted lets the container write to a directory that also holds files from Git.
 var mounted = repo{"web/web.container": container("app:1", "Volume=./data:/data"), "web/data/conf/app.conf": "from git"}
 
 func TestLinkFromAContainerDoesNotLeadOutOfTheComponent(t *testing.T) {

@@ -12,11 +12,9 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// maxRefusals is how often changes are sent when only some of the receivers get them. Every attempt repeats the
-// message for the others.
+// Every attempt repeats the message for the receivers that already got it.
 const maxRefusals = 3
 
-// fetchPatience is how long fetching may fail before that is worth a message.
 const fetchPatience = time.Hour
 
 func (p *run) log(name, message string, details ...any) {
@@ -26,7 +24,6 @@ func (p *run) log(name, message string, details ...any) {
 	p.Log.Info(message, details...)
 }
 
-// record notes what happened to a version. The caller saves the state.
 func (p *run) record(name string, result state.Result, i *state.Installation, reason string) {
 	p.state.Components[name].Record(state.Record{Time: p.Now(), Result: result, Version: i.Version, Commit: i.Commit, Reason: reason})
 	details := []any{"version", i.Version, "commit", i.Commit}
@@ -36,7 +33,6 @@ func (p *run) record(name string, result state.Result, i *state.Installation, re
 	p.log(name, string(result), details...)
 }
 
-// reportComponents announces every component whose condition is not what the last run found.
 func (p *run) reportComponents(ctx context.Context) error {
 	status, err := p.describe(ctx, p.state)
 	if err != nil {
@@ -61,7 +57,6 @@ func (p *run) reportRemoval(name string) {
 	})
 }
 
-// reportRuns announces when runs begin to fail and when they work again.
 func (p *run) reportRuns() {
 	reason := strings.Join(p.state.Errors, "; ")
 	switch {
@@ -105,7 +100,6 @@ func (p *run) announce(change state.Change) {
 	}
 }
 
-// notify sends what is waiting. It runs after everything is saved, so a problem here only delays the message.
 func (p *run) notify(ctx context.Context) error {
 	if p.Notify == nil || len(p.state.Unsent) == 0 {
 		return nil
@@ -126,13 +120,11 @@ func (p *run) notify(ctx context.Context) error {
 	return p.save()
 }
 
-// History is the record of one component.
 type History struct {
 	Component string `json:"component"`
 	state.Record
 }
 
-// History returns the recent updates of one component, or of all if name is empty, oldest first.
 func (r *Runner) History(name string) ([]History, error) {
 	st, err := state.Store{Dir: r.Paths.State}.Load(r.User)
 	if err != nil {

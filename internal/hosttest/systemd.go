@@ -26,10 +26,8 @@ type unit struct {
 	stopped time.Time
 	// between is true once the old process is gone and the queued start has not begun.
 	between bool
-	// stops makes the queued job a stop instead of a restart.
-	stops bool
-	// recent are the starts that count towards systemd's start limit.
-	recent []time.Time
+	stops   bool
+	recent  []time.Time
 }
 
 func (h *Host) Reload(ctx context.Context) error {
@@ -104,7 +102,6 @@ func (h *Host) queue(ctx context.Context, names []string, restart bool) error {
 	return nil
 }
 
-// requiredBy returns the units that run and that systemd stops or restarts together with name.
 func (h *Host) requiredBy(name string) []string {
 	var found []string
 	for other, u := range h.units {
@@ -143,7 +140,6 @@ func (h *Host) enqueue(u *unit, stops bool) {
 // changeTakes is how long each command to systemd or Podman takes, so that things happen between two of them.
 const changeTakes = 20 * time.Millisecond
 
-// change returns an error when the run was told to stop, as a killed command would.
 func (h *Host) change(ctx context.Context, name string) error {
 	if h.BeforeChange != nil {
 		h.BeforeChange(name)
@@ -152,7 +148,6 @@ func (h *Host) change(ctx context.Context, name string) error {
 	return ctx.Err()
 }
 
-// systemd refuses more than this many starts within this time, unless the unit is reset.
 const (
 	startLimitBurst    = 5
 	startLimitInterval = 10 * time.Second
@@ -207,7 +202,6 @@ func isInactiveAfterSuccess(text string) bool {
 	return strings.Contains(text, "Type=oneshot\n") && !strings.Contains(text, "RemainAfterExit=yes\n")
 }
 
-// advance brings a unit to the current time.
 func (h *Host) advance(name string, u *unit) {
 	if u.Queued {
 		if h.clock.Before(u.stopped) {
@@ -260,7 +254,6 @@ func (h *Host) advance(name string, u *unit) {
 	}
 }
 
-// Reboot starts everything anew, as a restart of the machine does.
 func (h *Host) Reboot() {
 	_ = os.RemoveAll(h.Paths.Runtime)
 	running := map[string]bool{}

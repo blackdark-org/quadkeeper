@@ -1,4 +1,3 @@
-// Package settings reads the settings file of an instance.
 package settings
 
 import (
@@ -18,13 +17,11 @@ import (
 )
 
 type Settings struct {
-	// Repository is an HTTPS or SSH address or a local path.
 	Repository string `toml:"repository"`
 	Branch     string `toml:"branch"`
-	// Host is the name of this machine in hosts.toml.
-	Host string `toml:"host"`
-	Git  Git    `toml:"git"`
-	SOPS SOPS   `toml:"sops"`
+	Host       string `toml:"host"`
+	Git        Git    `toml:"git"`
+	SOPS       SOPS   `toml:"sops"`
 
 	Notifications Notifications `toml:"notifications"`
 	Metrics       Metrics       `toml:"metrics"`
@@ -32,27 +29,22 @@ type Settings struct {
 }
 
 type Notifications struct {
-	// URL is where an Apprise API server takes messages. URLFile is a file with it, if it contains something secret.
-	URL     string `toml:"url"`
-	URLFile string `toml:"url_file"`
-	Tag     string `toml:"tag"`
-	// OnlyProblems leaves out updates that work.
-	OnlyProblems bool `toml:"only_problems"`
+	URL          string `toml:"url"`
+	URLFile      string `toml:"url_file"`
+	Tag          string `toml:"tag"`
+	OnlyProblems bool   `toml:"only_problems"`
 }
 
 type Metrics struct {
-	// File is written after every run, for the textfile collector of the Prometheus node exporter.
 	File string `toml:"file"`
 }
 
-// Serve is only used by the permanent mode.
 type Serve struct {
 	Listen            string             `toml:"listen"`
 	Interval          component.Duration `toml:"interval"`
 	WebhookSecretFile string             `toml:"webhook_secret_file"`
 }
 
-// WebhookSecret returns nil if webhooks are not used.
 func (s Serve) WebhookSecret() ([]byte, error) {
 	if s.WebhookSecretFile == "" {
 		return nil, nil
@@ -79,7 +71,6 @@ type SOPS struct {
 	AgeKeyFile string `toml:"age_key_file"`
 }
 
-// Load reads a settings file. A file that does not exist gives the defaults and fs.ErrNotExist.
 func Load(path string) (Settings, error) {
 	s := Settings{Branch: "main", Serve: Serve{Listen: "127.0.0.1:9853", Interval: component.Duration{Duration: 5 * time.Minute}}}
 	var err error
@@ -103,7 +94,6 @@ func Load(path string) (Settings, error) {
 	return s, nil
 }
 
-// LoadOptional is Load for commands that also work without a settings file.
 func LoadOptional(path string) (Settings, error) {
 	s, err := Load(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -158,7 +148,6 @@ func checkAddress(repository string) error {
 	return nil
 }
 
-// Export sets the environment variables through which SOPS and the SSH client find their files.
 func (s Settings) Export() error {
 	for name, file := range map[string]string{"SOPS_AGE_KEY_FILE": s.SOPS.AgeKeyFile, "SSH_KNOWN_HOSTS": s.Git.KnownHostsFile} {
 		if file == "" {

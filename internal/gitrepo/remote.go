@@ -25,17 +25,14 @@ const (
 	maxPacks = 50
 )
 
-// Remote is a branch of a repository on another machine.
 type Remote struct {
 	URL, Branch            string
 	Username, PasswordFile string
 	SSHKeyFile             string
-	// Dir holds the local clones. Only one process may use it at a time.
+	// Only one process may use Dir at a time.
 	Dir string
 }
 
-// Read fetches the branch and reads its newest commit. When that is not possible it reads the last fetched commit
-// and returns why in fetchError.
 func (r Remote) Read(ctx context.Context, paths ...string) (tree Tree, fetchError, err error) {
 	name := sha256.Sum256([]byte(r.URL))
 	clone := filepath.Join(r.Dir, hex.EncodeToString(name[:8]))
@@ -85,7 +82,6 @@ func (r Remote) update(ctx context.Context, clone string) error {
 	return r.fetch(ctx, repo)
 }
 
-// replace makes a new clone. The old one stays until the new one is complete.
 func (r Remote) replace(ctx context.Context, clone string) error {
 	fresh := clone + ".new"
 	if err := os.RemoveAll(fresh); err != nil {
@@ -158,7 +154,6 @@ func (r Remote) auth() (transport.AuthMethod, error) {
 	}
 }
 
-// deleteOthers removes the clones of addresses that were used before.
 func (r Remote) deleteOthers(clone string) error {
 	entries, err := os.ReadDir(r.Dir)
 	if err != nil {

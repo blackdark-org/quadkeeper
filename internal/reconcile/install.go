@@ -11,7 +11,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// install brings the wanted version onto the host. If its images cannot be downloaded, nothing changes.
 func (p *run) install(ctx context.Context, c component.Component, units []component.Unit) error {
 	facts := p.state.Components[c.Name]
 	images, err := c.Images(p.wanted)
@@ -52,8 +51,6 @@ func (p *run) install(ctx context.Context, c component.Component, units []compon
 	return p.apply(ctx, c.Name, next)
 }
 
-// download makes an image available and records its digest in next.
-// A reference that an earlier version used keeps its digest, so only a changed reference brings a new image.
 func (p *run) download(ctx context.Context, image component.Image, next *state.Installation, earlier ...*state.Installation) error {
 	reference := image.Reference
 	for _, e := range earlier {
@@ -83,7 +80,7 @@ func (p *run) download(ctx context.Context, image component.Image, next *state.I
 	return err
 }
 
-// apply installs a saved version and checks it. Every step can be repeated, so an interrupted run continues here.
+// Every step of apply has to be repeatable, because an interrupted run continues here.
 func (p *run) apply(ctx context.Context, name string, next *state.Installation) error {
 	c, err := p.plan(ctx, name, next)
 	if err != nil {
@@ -107,16 +104,13 @@ func (p *run) apply(ctx context.Context, name string, next *state.Installation) 
 	return p.passed(ctx, facts)
 }
 
-// change is the way from the installed version of a component to another one.
 type change struct {
-	next *state.Installation
-	// old and saved are the files of both versions.
+	next       *state.Installation
 	old, saved component.Component
 	affected   map[string]bool
 	networks   []string
 }
 
-// plan works out a change and notes in the state that it has begun.
 func (p *run) plan(ctx context.Context, name string, next *state.Installation) (change, error) {
 	facts := p.state.Components[name]
 	c := change{next: next}
@@ -145,7 +139,6 @@ func (p *run) plan(ctx context.Context, name string, next *state.Installation) (
 	return c, p.save()
 }
 
-// replace carries out a change. It returns why the next version does not work, if that is so.
 func (p *run) replace(ctx context.Context, name string, c change) (string, error) {
 	facts := p.state.Components[name]
 	if reason, err := p.restoreImages(ctx, c.saved, c.next); reason != "" || err != nil {
@@ -180,7 +173,6 @@ func (p *run) replace(ctx context.Context, name string, c change) (string, error
 	return p.start(ctx, launch{c.next.Units, c.affected, facts.Settings, false, facts.Displaced})
 }
 
-// restoreImages downloads images that were deleted since the version was saved.
 func (p *run) restoreImages(ctx context.Context, saved component.Component, next *state.Installation) (string, error) {
 	images, err := saved.Unpinned().Images(p.wanted)
 	if err != nil {
@@ -194,7 +186,6 @@ func (p *run) restoreImages(ctx context.Context, saved component.Component, next
 	return "", nil
 }
 
-// passed records the first check of the installed version.
 func (p *run) passed(ctx context.Context, facts *state.Component) error {
 	installed := facts.Installed
 	statuses, err := p.Systemd.Show(ctx, names(checked(installed.Units))...)
@@ -210,7 +201,6 @@ func (p *run) passed(ctx context.Context, facts *state.Component) error {
 	return p.save()
 }
 
-// fail handles a version that did not pass a check. It is the one being installed, or else the installed one.
 func (p *run) fail(ctx context.Context, name, reason string) error {
 	if ctx.Err() != nil {
 		return ctx.Err() // the commands failed because the run was told to stop, so this says nothing about the version

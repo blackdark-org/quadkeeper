@@ -15,21 +15,16 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// checker lets Podman and systemd check units without installing them.
 type checker struct {
-	quadlet Quadlet
-	// dir is private to the checker and only exists during a check.
-	dir string
-	// others are Quadlet files that do not belong to a component but that components may refer to.
-	others []component.File
-	// warnMissing is told about programs that do not exist here. Without it they are a problem.
+	quadlet     Quadlet
+	dir         string
+	others      []component.File
 	warnMissing func(name, text string)
 }
 
 // othersDir is not a valid name for a component.
 const othersDir = ".others"
 
-// check looks at all of stage and reports the units of candidates, or why a candidate is rejected.
 func (k checker) check(ctx context.Context, stage, candidates []component.Component) (units map[string][]component.Unit, rejected map[string]string, err error) {
 	if err := os.RemoveAll(k.dir); err != nil {
 		return nil, nil, err
@@ -89,7 +84,6 @@ func (k checker) check(ctx context.Context, stage, candidates []component.Compon
 	return units, rejected, k.verifyPlainUnits(ctx, stage, candidates, out, rejected)
 }
 
-// ownUnits picks the units generated from the files of c. missing is a file that Podman rejected.
 func ownUnits(c component.Component, generated map[string]component.GeneratedUnit) (own component.Generated, missing string) {
 	own = component.Generated{}
 	for _, f := range c.Files {
@@ -123,7 +117,7 @@ func describeUnits(c component.Component, own component.Generated, all map[strin
 	return units, ""
 }
 
-// verifyPlainUnits adds problems of candidates to rejected. The units go next to the generated ones, which they may refer to.
+// The plain units go next to the generated ones, which they may refer to.
 func (k checker) verifyPlainUnits(ctx context.Context, stage, candidates []component.Component, out string, rejected map[string]string) error {
 	for _, c := range stage {
 		if _, isRejected := rejected[c.Name]; isRejected {
@@ -166,8 +160,7 @@ func (k checker) verifyPlainUnits(ctx context.Context, stage, candidates []compo
 
 var missingProgram = regexp.MustCompile(`: Command (\S+) is not executable: `)
 
-// withoutMissingPrograms drops the lines of problem about programs that c brings along, because they are not installed
-// yet. When warnMissing is set, it gets the lines about other programs.
+// Programs that c brings along are not installed yet.
 func (k checker) withoutMissingPrograms(c component.Component, problem string) string {
 	var rest []string
 	for _, line := range strings.Split(problem, "; ") {
@@ -183,15 +176,13 @@ func (k checker) withoutMissingPrograms(c component.Component, problem string) s
 	return strings.Join(rest, "; ")
 }
 
-// installs tells whether program is an executable file of c. It compares only the end of the path, because validate does
-// not know the home directory of the user.
+// Only the end of the path counts, because validate does not know the home directory of the user.
 func installs(c component.Component, program string) bool {
 	return slices.ContainsFunc(c.Files, func(f component.File) bool {
 		return f.Exec && component.Classify(f.Path) == component.Config && strings.HasSuffix(program, "/quadkeeper/"+c.Name+"/"+f.Path)
 	})
 }
 
-// strayDropIn finds a drop-in for a unit outside the component.
 func strayDropIn(c component.Component, units []component.Unit) string {
 	for _, f := range c.Files {
 		kind, unit := component.Classify(f.Path), strings.TrimSuffix(path.Dir(f.Path), ".d")
@@ -207,7 +198,6 @@ func strayDropIn(c component.Component, units []component.Unit) string {
 	return ""
 }
 
-// resourcesOfOthers reads the networks and volumes in the Quadlet directory of the user, except those of quadkeeper in own.
 func resourcesOfOthers(own string) ([]component.File, error) {
 	root := filepath.Dir(own)
 	var files []component.File
@@ -232,7 +222,6 @@ func resourcesOfOthers(own string) ([]component.File, error) {
 	return files, err
 }
 
-// ignoreUnreadable keeps files that are not quadkeeper's from stopping a run.
 func ignoreUnreadable(err error) error {
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
 		return nil
@@ -240,7 +229,6 @@ func ignoreUnreadable(err error) error {
 	return err
 }
 
-// resourceOf returns the name of the Quadlet file that file is, or that it is a drop-in for.
 func resourceOf(file string) string {
 	if unit, ok := strings.CutSuffix(path.Base(path.Dir(file)), ".d"); ok && path.Ext(file) == ".conf" {
 		return unit

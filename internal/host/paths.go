@@ -1,4 +1,3 @@
-// Package host talks to systemd and Podman on the machine it runs on.
 package host
 
 import (
@@ -9,13 +8,11 @@ import (
 )
 
 type Paths struct {
-	// Home is what systemd puts in place of %h.
-	Home    string
-	Quadlet string
-	Units   string
-	State   string
-	Runtime string
-	// Settings is the settings file.
+	Home     string
+	Quadlet  string
+	Units    string
+	State    string
+	Runtime  string
 	Settings string
 }
 
@@ -24,7 +21,6 @@ type User struct {
 	Root bool
 }
 
-// Current returns the user the instance acts for and where its files go, see "Paths" in docs/design.md.
 func Current() (User, Paths, error) {
 	u, err := user.Current()
 	if err != nil {

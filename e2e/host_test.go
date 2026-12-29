@@ -1,7 +1,5 @@
 //go:build e2e
 
-// Package e2e checks quadkeeper against real systemd and Podman. Behaviour that the simulated host can show
-// belongs in internal/reconcile; a test here proves that the simulation is right.
 package e2e
 
 import (
@@ -41,7 +39,6 @@ func newInstance(t testing.TB) *instance {
 	return openInstance(t, t.TempDir(), true)
 }
 
-// openInstance uses the repository in dir and creates it if there is none. removeAll cleans the host up after the test.
 func openInstance(t testing.TB, dir string, removeAll bool) *instance {
 	repo, err := git.PlainInit(dir, false)
 	if errors.Is(err, git.ErrRepositoryAlreadyExists) {
@@ -64,7 +61,6 @@ func openInstance(t testing.TB, dir string, removeAll bool) *instance {
 	return i
 }
 
-// commit replaces the content of the repository. Files are named "component/path", others start with a slash.
 func (i *instance) commit(files map[string]string) {
 	i.Helper()
 	var names []string
@@ -118,7 +114,6 @@ func (i *instance) runCommand(args ...string) *exec.Cmd {
 	return exec.Command("quadkeeper", append([]string{"run", "--repo", i.repo, "--host", "e2e"}, args...)...)
 }
 
-// run returns the output of a run and whether it reported that everything is fine.
 func (i *instance) run(args ...string) (string, bool) {
 	out, err := i.runCommand(args...).CombinedOutput()
 	if len(out) > 0 {
@@ -134,7 +129,6 @@ func (i *instance) mustRun() {
 	}
 }
 
-// status returns the state and the reason of a component.
 func (i *instance) status(component string) string {
 	out, _ := exec.Command("quadkeeper", "status", "--json").Output()
 	var status struct {
@@ -192,7 +186,6 @@ func (i *instance) expectContains(what, got, want string) {
 	}
 }
 
-// waitFor runs quadkeeper until the component has the state.
 func (i *instance) waitFor(component, state string) {
 	i.Helper()
 	for range 40 {
@@ -215,7 +208,6 @@ func freePort(t testing.TB) string {
 	return port
 }
 
-// startRegistry serves the image in /image under every name and tag.
 func startRegistry(t testing.TB) (address string, stop func()) {
 	var index struct {
 		Manifests []struct{ MediaType, Digest string }

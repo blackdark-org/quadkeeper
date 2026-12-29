@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// ChangedResources returns the files of networks and volumes that differ from old. Podman cannot change one in place.
 func (c Component) ChangedResources(old Component) []string {
 	var changed []string
 	for _, f := range c.Files {
@@ -25,7 +24,6 @@ func (c Component) ChangedResources(old Component) []string {
 	return changed
 }
 
-// NamedResources returns the .network and .volume files that the containers and pods of c refer to.
 func (c Component) NamedResources() []string {
 	var names []string
 	for _, f := range c.Files {
@@ -56,7 +54,6 @@ func IsVolume(file string) bool { return path.Ext(file) == ".volume" }
 
 func IsNetwork(file string) bool { return path.Ext(file) == ".network" }
 
-// ResourceName returns what Podman calls the network or volume that a file describes.
 func (c Component) ResourceName(file string) string {
 	section, key := "Volume", "VolumeName"
 	if IsNetwork(file) {

@@ -10,7 +10,6 @@ import (
 	"github.com/blackdark-org/quadkeeper/internal/state"
 )
 
-// repair undoes manual changes: it restores files of the installed versions and starts services that do not run.
 func (p *run) repair(ctx context.Context) error {
 	var units []component.Unit
 	for _, name := range p.active() {
@@ -23,7 +22,6 @@ func (p *run) repair(ctx context.Context) error {
 		return err
 	}
 	return p.each(ctx, func(name string, facts *state.Component) error {
-		// What did not pass its check is not a state worth restoring.
 		if facts.Installed == nil || !facts.Installed.Passed {
 			return nil
 		}
@@ -124,7 +122,6 @@ func (p *run) restoreFiles(ctx context.Context, saved component.Component) error
 	return p.Systemd.Reload(ctx)
 }
 
-// unchangedFiles returns the files of saved that are on the host as they were installed.
 func (p *run) unchangedFiles(ctx context.Context, saved component.Component) (component.Component, error) {
 	onHost := component.Component{Name: saved.Name}
 	for _, f := range saved.Files {
