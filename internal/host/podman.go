@@ -50,8 +50,8 @@ func (p Podman) pullArguments(image component.Image, reference string) []string 
 }
 
 type Image struct {
-	Digest      string
-	Healthcheck bool
+	ReferenceByDigest string
+	Healthcheck       bool
 }
 
 func (Podman) Inspect(ctx context.Context, reference string) (Image, error) {
@@ -71,7 +71,7 @@ func parseImage(text, reference string) (Image, error) {
 	if err := json.Unmarshal([]byte(text), &images); err != nil || len(images) != 1 {
 		return Image{}, fmt.Errorf("podman image inspect %s: unexpected output", reference)
 	}
-	image := Image{Digest: reference}
+	image := Image{ReferenceByDigest: reference}
 	if check := images[0].Healthcheck; check != nil {
 		image.Healthcheck = len(check.Test) > 0 && check.Test[0] != "NONE"
 	}
@@ -79,7 +79,7 @@ func parseImage(text, reference string) (Image, error) {
 		return image, nil
 	}
 	digest, err := matchDigest(reference, images[0].Digest, images[0].RepoDigests)
-	image.Digest = digest
+	image.ReferenceByDigest = digest
 	return image, err
 }
 

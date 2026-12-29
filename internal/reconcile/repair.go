@@ -76,7 +76,7 @@ func (p *run) repairComponent(ctx context.Context, name string, down []string) e
 	}
 	facts.Restarting = slices.Sorted(maps.Keys(affected))
 	if !facts.Confirmed() {
-		facts.Installed.Boot = "" // a kill from here on must not leave the old check in place
+		facts.Installed.RepeatFirstCheck() // a kill from here on must not leave the old check in place
 	}
 	if err := p.save(); err != nil {
 		return err

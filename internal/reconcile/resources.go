@@ -75,7 +75,7 @@ func (p *run) noteDisplaced(ctx context.Context, name string) error {
 			}
 		}
 		if !f.Confirmed() {
-			f.Installed.Boot = "" // its first check has to be repeated
+			f.Installed.RepeatFirstCheck()
 		}
 	}
 	slices.Sort(facts.Displaced)

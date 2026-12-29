@@ -15,7 +15,7 @@ import (
 // Every attempt repeats the message for the receivers that already got it.
 const maxRefusals = 3
 
-const fetchPatience = time.Hour
+const reportFetchFailureAfter = time.Hour
 
 func (p *run) log(name, message string, details ...any) {
 	if name != "" {
@@ -64,7 +64,7 @@ func (p *run) reportRuns() {
 		p.state.FetchFailsSince = time.Time{}
 	case p.state.FetchFailsSince.IsZero():
 		p.state.FetchFailsSince = p.Now()
-	case reason == "" && p.Now().Sub(p.state.FetchFailsSince) >= fetchPatience:
+	case reason == "" && p.Now().Sub(p.state.FetchFailsSince) >= reportFetchFailureAfter:
 		reason = "the repository cannot be fetched: " + p.state.FetchError
 	}
 	fails := reason != ""

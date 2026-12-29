@@ -160,7 +160,7 @@ func (h *Host) Pull(ctx context.Context, _ component.Image, reference string) er
 func (h *Host) Inspect(_ context.Context, reference string) (host.Image, error) {
 	for name, digest := range h.Local {
 		if name == reference || pin(name, digest) == reference {
-			return host.Image{Digest: pin(name, digest), Healthcheck: h.Healthchecks[digest]}, nil
+			return host.Image{ReferenceByDigest: pin(name, digest), Healthcheck: h.Healthchecks[digest]}, nil
 		}
 	}
 	return host.Image{}, errors.New("no such image")
