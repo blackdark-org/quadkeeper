@@ -139,7 +139,7 @@ The archive contains two files in `monitoring/` that work with these metrics:
 | Command | Use |
 |---|---|
 | `quadkeeper status` | what runs, and what is wrong |
-| `quadkeeper history paperless` | recent updates and rollbacks |
+| `quadkeeper history paperless` | recent updates and rollbacks, with their commits |
 | `quadkeeper retry paperless` | try a failed version again, for example after fixing something outside Git |
 | `quadkeeper suspend paperless` | leave it alone while you work on it; `resume` ends that |
 | `journalctl --user -u quadkeeper.service` | what a run did; without `--user` for root |
