@@ -107,3 +107,4 @@ We borrow one idea from svcman: finding out which services to restart from the f
 - You need `.kube`, `.build` or systemd template units: quadkeeper [does not handle them](design.md#scope).
 - Your host has a Podman older than 5.4.
 - You want something with many users behind it: quadkeeper is new.
+<!-- gate test -->
