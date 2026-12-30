@@ -206,6 +206,62 @@ func TestAbortedRunChangesNothingButItsErrors(t *testing.T) {
 	w.expectState("web", state.Unconfirmed, "")
 }
 
+func TestFailedRunReportsWhatItRead(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	broken := errors.New("broken configuration")
+	for _, step := range []struct {
+		name       string
+		read       reconcile.Snapshot
+		err        error
+		commit     string
+		fetchError string
+	}{
+		{"fetch fails", reconcile.Snapshot{Commit: "old", FetchError: "no route"}, nil, "old", "no route"},
+		{"new commit is broken", reconcile.Snapshot{Commit: "new"}, broken, "new", ""},
+		{"fetch fails, last commit is broken", reconcile.Snapshot{Commit: "new", FetchError: "no route"}, broken, "new", "no route"},
+		{"no commit can be read", reconcile.Snapshot{}, broken, "new", ""},
+	} {
+		err := w.runner.Run(t.Context(), func(context.Context) (reconcile.Snapshot, error) { return step.read, step.err }, options{AllowEmpty: true})
+		if !errors.Is(err, step.err) {
+			t.Errorf("%s: got %v", step.name, err)
+		}
+		status, err := w.runner.Status(t.Context())
+		if err != nil || status.Commit != step.commit || status.FetchError != step.fetchError {
+			t.Errorf("%s: got commit %q, fetch error %q, %v", step.name, status.Commit, status.FetchError, err)
+		}
+	}
+}
+
+func TestKilledRunKeepsTheReportOfTheLastOne(t *testing.T) {
+	t.Parallel()
+	w := confirmed(t, hosttest.Behaviour{})
+	broken := errors.New("broken configuration")
+	err := w.runner.Run(t.Context(), func(context.Context) (reconcile.Snapshot, error) {
+		return reconcile.Snapshot{Commit: "old", FetchError: "no route"}, broken
+	}, options{})
+	if !errors.Is(err, broken) {
+		t.Fatalf("got %v", err)
+	}
+	saves := 0
+	w.runner.Step = func(name string) {
+		if name != "save state" {
+			return
+		}
+		if saves == 1 {
+			panic(killed{})
+		}
+		saves++
+	}
+	if w.tryKilled(v2) {
+		t.Fatal("the run was not killed")
+	}
+	status, err := w.runner.Status(t.Context())
+	if err != nil || status.Commit != "old" || status.FetchError != "no route" || len(status.Errors) != 1 {
+		t.Errorf("got commit %q, fetch error %q, errors %q, %v", status.Commit, status.FetchError, status.Errors, err)
+	}
+}
+
 func TestFailingFetchIsReportedAfterAWhile(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
