@@ -29,6 +29,7 @@ jobs:
     outputs:
       app: ${{ steps.areas.outputs.app }}
       lint: ${{ steps.areas.outputs.lint }}
+      e2e: ${{ steps.areas.outputs.e2e }}
       sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,28 +42,27 @@ jobs:
       - id: areas
         env:
           CHECKOUT_REF: ${{ inputs.ref }}
+          E2E: ${{ github.event_name == 'workflow_dispatch' && inputs.ref == '' || startsWith(github.head_ref, 'release-please--') }}
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ] || [ -n "$CHECKOUT_REF" ]; then
-            { echo "app=true"; echo "lint=true"; } >> "$GITHUB_OUTPUT"
-            exit 0
+            app=true
+            lint=true
+          else
+            app=false
+            lint=false
+            # NUL-delimited: any filename is classified whole
+            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths"
+            while IFS= read -r -d '' path; do
+              case "$path" in # first match wins; an unlisted path runs everything
+                renovate.json | renovate.json5) lint=true ;;
+                docs/*) ;;
+                */*) app=true lint=true ;;
+                *.md | LICENSE) ;;
+                *) app=true lint=true ;;
+              esac
+            done < "$RUNNER_TEMP/changed-paths"
           fi
-          # NUL-delimited: any filename is classified whole
-          git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths"
-          app=false
-          lint=false
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              .github/workflows/*) app=true ;; # ci.yml and workflows it calls
-            esac
-            case "$path" in
-              docs/*|.github/*|renovate.json|renovate.json5|LICENSE|*.md) ;;
-              *) app=true ;;
-            esac
-            case "$path" in
-              .github/*|renovate.json|renovate.json5) lint=true ;;
-            esac
-          done < "$RUNNER_TEMP/changed-paths"
-          { echo "app=$app"; echo "lint=$lint"; } >> "$GITHUB_OUTPUT"
+          { echo "app=$app"; echo "lint=$lint"; echo "e2e=$E2E"; } >> "$GITHUB_OUTPUT"
 
   app:
     needs: changes
@@ -97,7 +97,7 @@ jobs:
 
   e2e:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' && inputs.ref == '' || startsWith(github.head_ref, 'release-please--')
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -128,34 +128,24 @@ jobs:
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    uses: BlackDark/agent-presets/.github/workflows/lint.yml@488a7579d5d777dc9bc95841d776d583af88761c # v1.5.0
+    uses: BlackDark/agent-presets/.github/workflows/lint.yml@e79be2224f51f4839542b2c239dc110c99b4a138 # claude/generic-gate, test pin
     with:
       ref: ${{ needs.changes.outputs.sha }}
+      canonical-gate: true
 
-  # Fails on a failed or cancelled job, a selected area that did not run, an output that is not true/false,
-  # and a release PR or manual run without successful e2e. Draft PRs skip `changes`, so they fail too.
+  # A job passes only if it succeeded, or was skipped because `changes` output `false` under its name.
   check:
     if: always()
     needs: [changes, app, e2e, lint]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      # lint.yml compares this step (`canonical-gate`): the same in every repo, change what `changes` outputs instead.
       - env:
           NEEDS: ${{ toJSON(needs) }}
-          HEAD_REF: ${{ github.head_ref }}
-          INPUT_REF: ${{ inputs.ref }}
         run: |
-          jq -e '
-            .changes.result == "success"
-            and (.changes.outputs | [.app, .lint] | all(. == "true" or . == "false"))
-            and all(.[]; .result == "success" or .result == "skipped")
-            and (.changes.outputs.app != "true" or .app.result == "success")
-            and (.changes.outputs.lint != "true" or .lint.result == "success")
-            and ((env.HEAD_REF | startswith("release-please--") | not) and
-                 (env.GITHUB_EVENT_NAME != "workflow_dispatch" or env.INPUT_REF != "")
-                 or .e2e.result == "success")
-          ' <<< "$NEEDS" > /dev/null || {
-            echo "::error::draft PR, a job failed, or a selected area did not run"
-            echo "$NEEDS"
-            exit 1
-          }
+          jq -e 'length > 0 and (.changes.outputs // {}) as $want
+            | all(to_entries[]; .value.result == "success"
+                or (.value.result == "skipped" and $want[.key] == "false"))' <<< "$NEEDS" > /dev/null || {
+            echo "::error::draft PR, a job failed, or a job was skipped that changes did not deselect"
+            jq 'map_values(.result)' <<< "$NEEDS"; exit 1; }
