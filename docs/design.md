@@ -337,8 +337,9 @@ Edited or deleted files are restored, and services that are not running are star
 
 ## Observability
 
-- `status` shows the state, the commit and the last error of each component, and which of its services do not work, as text or JSON.
-- `history` shows the last 20 results per component: installed, confirmed, failed, rolled back, rollback failed.
+- `status` shows when the last run ended and the last commit that a run read, even if that run failed. For each component it shows the state, the last error and which services do not work. `--json` prints the same as JSON.
+- Only the JSON output has the commit that each component was installed from. A component keeps that commit until its version changes, so next to the last commit it would look like a missed update.
+- `history` shows the last 20 results per component with their commits: installed, confirmed, failed, rolled back, rollback failed. The last one has the commit that is installed now.
 - The log is JSON when it goes to the journal, otherwise text. Every state change is one entry with the message `state changed`.
 
 **State changes.** At the end of a run, the state, the version and the failing services of each component are compared with what the last run reported. A difference is logged and sent as a notification, once. So a service that fails long after its confirmation is reported as well. Runs that end with an error are reported when that begins and when it is over; a repository that cannot be fetched counts after an hour.

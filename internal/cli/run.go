@@ -159,6 +159,7 @@ func source(config settings.Settings, localRepo string, runner *reconcile.Runner
 		if err != nil {
 			return snapshot, err
 		}
+		snapshot.Commit = tree.Commit
 		if fetchError != nil {
 			snapshot.FetchError = fetchError.Error()
 		}
@@ -166,7 +167,6 @@ func source(config settings.Settings, localRepo string, runner *reconcile.Runner
 		if err != nil {
 			return snapshot, err
 		}
-		snapshot.Commit = tree.Commit
 		snapshot.Components, err = repository.Components(render.Instance{Host: config.Host, User: runner.User}, render.Decrypt)
 		return snapshot, err
 	}

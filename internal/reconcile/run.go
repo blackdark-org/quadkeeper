@@ -79,14 +79,15 @@ var ErrWouldRemoveAll = errors.New("Git has no components for this instance, but
 
 type run struct {
 	*Runner
-	store   state.Store
-	state   *state.State
-	commit  string
-	wanted  []component.Component
-	boot    string
-	errs    map[string]error
-	units   map[string][]component.Unit
-	secrets map[string]host.Secret
+	store      state.Store
+	state      *state.State
+	commit     string
+	fetchError string
+	wanted     []component.Component
+	boot       string
+	errs       map[string]error
+	units      map[string][]component.Unit
+	secrets    map[string]host.Secret
 }
 
 func (r *Runner) Run(ctx context.Context, source Source, options Options) error {
@@ -119,6 +120,7 @@ func (r *Runner) Run(ctx context.Context, source Source, options Options) error 
 
 func (p *run) pass(ctx context.Context, source Source, options Options) (err error) {
 	snapshot, err := source(ctx)
+	p.commit, p.fetchError = snapshot.Commit, snapshot.FetchError
 	if err != nil {
 		return err
 	}
@@ -134,7 +136,7 @@ func (p *run) pass(ctx context.Context, source Source, options Options) (err err
 	if err := state.PrivateDir(p.Paths.Quadlet); err != nil {
 		return err
 	}
-	p.commit, p.wanted = snapshot.Commit, snapshot.Components
+	p.wanted = snapshot.Components
 	for _, c := range p.wanted {
 		p.want(c)
 	}
@@ -152,7 +154,6 @@ func (p *run) pass(ctx context.Context, source Source, options Options) (err err
 			return err
 		}
 	}
-	p.state.Commit, p.state.FetchError = snapshot.Commit, snapshot.FetchError
 	return p.reportComponents(ctx)
 }
 
@@ -163,6 +164,10 @@ func (p *run) finish(ctx context.Context, begin time.Time) error {
 		errs = append(errs, p.errs[name])
 		p.state.Errors = append(p.state.Errors, p.errs[name].Error())
 	}
+	if p.commit != "" {
+		p.state.Commit = p.commit
+	}
+	p.state.FetchError = p.fetchError
 	p.state.LastRun = p.Now()
 	p.state.Duration = p.state.LastRun.Sub(begin)
 	p.reportRuns()

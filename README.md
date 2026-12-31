@@ -26,10 +26,13 @@ Podman Quadlet runs containers as systemd services, but getting changes from Git
 
 ```console
 $ quadkeeper status
-COMPONENT  STATE        COMMIT    RUNNING  REASON
-backup     ready        4f1c02ab  2/3
-paperless  rolled back  4f1c02ab  3/3      paperless.service became unhealthy
-proxy      unconfirmed  9be07d15  1/1
+Last run:         5 minutes ago
+Last commit seen: 9be07d15
+
+COMPONENT  STATE        RUNNING  REASON
+backup     ready        2/3
+paperless  rolled back  3/3      paperless.service became unhealthy
+proxy      unconfirmed  1/1
 ```
 
 ## How it works

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/blackdark-org/quadkeeper/compare/v0.3.2...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* show the last run and the last commit seen in status (@BlackDark) ([0ff8de7](https://github.com/blackdark-org/quadkeeper/commit/0ff8de773126600f440e0b9d9ffa7e65e9674e4204bfad6e36911175533b659a)), refs [#63](https://github.com/blackdark-org/quadkeeper/issues/63)
+
+
+### Bug Fixes
+
+* report the commit and fetch result of a failed run (@BlackDark) ([12af175](https://github.com/blackdark-org/quadkeeper/commit/12af1754b29a3516ea3fde8858c988303d5389d3540f263d977bfccd25d74488)), refs [#63](https://github.com/blackdark-org/quadkeeper/issues/63)
+
 ## [0.3.2](https://github.com/blackdark-org/quadkeeper/compare/v0.3.1...v0.3.2) (2026-12-29)
 
 

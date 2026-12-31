@@ -29,7 +29,7 @@ func statusCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if *asJSON {
 		err = printJSON(stdout, status)
 	} else {
-		err = printStatus(stdout, status)
+		err = printStatus(stdout, status, runner.Now())
 	}
 	if err != nil {
 		return fail(stderr, err)
@@ -37,19 +37,23 @@ func statusCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	return exitCode(status)
 }
 
-func printStatus(w io.Writer, status reconcile.Status) error {
-	if status.FetchError != "" {
-		fmt.Fprintf(w, "The repository could not be fetched, this is commit %.8s: %s\n\n", status.Commit, status.FetchError)
+func printStatus(w io.Writer, status reconcile.Status, now time.Time) error {
+	hasRun := !status.LastRun.IsZero()
+	if hasRun {
+		printLastRun(w, status, now)
+	} else if _, err := fmt.Fprintln(w, "No run has finished yet"); err != nil {
+		return err
 	}
-	for _, problem := range status.Errors {
-		fmt.Fprintf(w, "The last run had an error: %s\n\n", problem)
+	if len(status.Components) == 0 && !hasRun {
+		return nil
 	}
+	fmt.Fprintln(w)
 	if len(status.Components) == 0 {
 		_, err := fmt.Fprintln(w, "no components")
 		return err
 	}
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "COMPONENT\tSTATE\tCOMMIT\tRUNNING\tREASON")
+	fmt.Fprintln(table, "COMPONENT\tSTATE\tRUNNING\tREASON")
 	for _, c := range status.Components {
 		running := 0
 		for _, s := range c.Services {
@@ -61,9 +65,43 @@ func printStatus(w io.Writer, status reconcile.Status) error {
 		if c.Reason != "" {
 			reasons = append(reasons, c.Reason)
 		}
-		fmt.Fprintf(table, "%s\t%s\t%.8s\t%d/%d\t%s\n", c.Name, c.State, c.Commit, running, len(c.Services), strings.Join(reasons, "; "))
+		fmt.Fprintf(table, "%s\t%s\t%d/%d\t%s\n", c.Name, c.State, running, len(c.Services), strings.Join(reasons, "; "))
 	}
 	return table.Flush()
+}
+
+func printLastRun(w io.Writer, status reconcile.Status, now time.Time) {
+	fmt.Fprintf(w, "Last run:         %s\n", age(now.Sub(status.LastRun)))
+	if status.Commit != "" {
+		fmt.Fprintf(w, "Last commit seen: %.8s\n", status.Commit)
+	}
+	if status.FetchError != "" {
+		fmt.Fprintf(w, "The repository could not be fetched: %s\n", status.FetchError)
+	}
+	for _, problem := range status.Errors {
+		fmt.Fprintf(w, "The last run had an error: %s\n", problem)
+	}
+}
+
+func age(d time.Duration) string {
+	const day = 24 * time.Hour
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return ago(d/time.Minute, "minute")
+	case d < day:
+		return ago(d/time.Hour, "hour")
+	default:
+		return ago(d/day, "day")
+	}
+}
+
+func ago(count time.Duration, unit string) string {
+	if count != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s ago", count, unit)
 }
 
 func historyCommand(args []string, stdout, stderr io.Writer) int {

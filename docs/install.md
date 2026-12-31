@@ -10,7 +10,7 @@ quadkeeper runs once per user. Root and each rootless user have their own instal
 ## 1. Install the program
 
 ```bash
-version=0.3.2 # x-release-please-version
+version=0.4.0 # x-release-please-version
 arch=amd64    # or arm64
 name="quadkeeper_${version}_linux_$arch"
 curl -fLO "https://github.com/blackdark-org/quadkeeper/releases/download/v$version/$name.tar.gz"
@@ -139,7 +139,7 @@ The archive contains two files in `monitoring/` that work with these metrics:
 | Command | Use |
 |---|---|
 | `quadkeeper status` | what runs, and what is wrong |
-| `quadkeeper history paperless` | recent updates and rollbacks |
+| `quadkeeper history paperless` | recent updates and rollbacks, with their commits |
 | `quadkeeper retry paperless` | try a failed version again, for example after fixing something outside Git |
 | `quadkeeper suspend paperless` | leave it alone while you work on it; `resume` ends that |
 | `journalctl --user -u quadkeeper.service` | what a run did; without `--user` for root |
