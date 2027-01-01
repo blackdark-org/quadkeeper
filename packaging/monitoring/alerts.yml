@@ -38,7 +38,7 @@ groups:
           severity: warning
         annotations:
           summary: quadkeeper cannot fetch the repository on {{ $labels.instance }}
-          description: It keeps working with the last commit it has. See the journal of quadkeeper.service of user {{ $labels.user }}.
+          description: It keeps working with the last commit it has, if there is one. See the journal of quadkeeper.service of user {{ $labels.user }}.
 
       - alert: QuadkeeperComponentNotUpdated
         expr: quadkeeper_component_state{state=~"pending|rolled back|held"} == 1

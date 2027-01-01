@@ -44,11 +44,11 @@ func (r Remote) Read(ctx context.Context, paths ...string) (tree Tree, fetchErro
 		return tree, fetchError, r.deleteOthers(clone)
 	}
 	if fetchError != nil {
-		return Tree{}, nil, fmt.Errorf("fetch the repository: %w", fetchError)
+		return Tree{}, fetchError, fmt.Errorf("the repository cannot be fetched and there is no usable local copy: %w", fetchError)
 	}
 	// The clone is damaged, for example by a power cut.
 	if err := r.replace(ctx, clone); err != nil {
-		return Tree{}, nil, fmt.Errorf("clone the repository again: %w", err)
+		return Tree{}, err, fmt.Errorf("clone the repository again: %w", err)
 	}
 	tree, err = r.readClone(clone, paths)
 	return tree, nil, err

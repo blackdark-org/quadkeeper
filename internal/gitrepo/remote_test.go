@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -87,21 +88,14 @@ func TestRemoteOverHTTP(t *testing.T) {
 	expectRead(t, r, rewritten, "rewritten")
 
 	t.Run("damaged clone", func(t *testing.T) {
-		packs, _ := filepath.Glob(filepath.Join(r.Dir, "*/objects/pack/*.pack"))
-		if len(packs) == 0 {
-			t.Fatal("no packs")
-		}
-		for _, p := range packs {
-			_ = os.Chmod(p, 0o600)
-			write(t, p, "damaged", 0o600)
-		}
+		damagePacks(t, r)
 		expectRead(t, r, rewritten, "rewritten")
 	})
 	t.Run("wrong branch or password", func(t *testing.T) {
 		other := r
 		other.Branch = "nope"
-		if _, _, err := other.Read(t.Context(), "file"); err == nil || !strings.Contains(err.Error(), "no branch nope") {
-			t.Errorf("got %v", err)
+		if _, fetchError, err := other.Read(t.Context(), "file"); fetchError == nil || err == nil || !strings.Contains(err.Error(), "no branch nope") {
+			t.Errorf("got %v, %v", fetchError, err)
 		}
 		other = r
 		other.PasswordFile, other.Dir = "", t.TempDir()
@@ -127,6 +121,46 @@ func TestRemoteOverHTTP(t *testing.T) {
 	r.URL += "x"
 	if _, _, err := r.Read(t.Context(), "file"); err == nil {
 		t.Error("the content of another repository was used")
+	}
+}
+
+func TestDamagedCloneThatCannotBeReplaced(t *testing.T) {
+	dir, push := origin(t)
+	first := push("one")
+	backend := serveHTTP(t, dir)
+	var fetches atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/info/refs") {
+			fetches.Add(1)
+		}
+		if fetches.Load() > 2 {
+			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
+		backend.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	password := filepath.Join(t.TempDir(), "password")
+	write(t, password, "secret\n", 0o600)
+	r := Remote{URL: server.URL + "/origin/.git", Branch: "main", Username: "me", PasswordFile: password, Dir: filepath.Join(t.TempDir(), "git")}
+	expectRead(t, r, first, "one")
+	damagePacks(t, r)
+
+	_, fetchError, err := r.Read(t.Context(), "file")
+	if fetchError == nil || err == nil || !strings.Contains(err.Error(), "clone the repository again") || fetches.Load() != 3 {
+		t.Errorf("got %v, %v after %d fetches", fetchError, err, fetches.Load())
+	}
+}
+
+func damagePacks(t *testing.T, r Remote) {
+	t.Helper()
+	packs, _ := filepath.Glob(filepath.Join(r.Dir, "*/objects/pack/*.pack"))
+	if len(packs) == 0 {
+		t.Fatal("no packs")
+	}
+	for _, p := range packs {
+		_ = os.Chmod(p, 0o600)
+		write(t, p, "damaged", 0o600)
 	}
 }
 
