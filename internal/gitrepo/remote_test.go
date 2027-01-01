@@ -100,8 +100,8 @@ func TestRemoteOverHTTP(t *testing.T) {
 	t.Run("wrong branch or password", func(t *testing.T) {
 		other := r
 		other.Branch = "nope"
-		if _, _, err := other.Read(t.Context(), "file"); err == nil || !strings.Contains(err.Error(), "no branch nope") {
-			t.Errorf("got %v", err)
+		if _, fetchError, err := other.Read(t.Context(), "file"); fetchError == nil || err == nil || !strings.Contains(err.Error(), "no branch nope") {
+			t.Errorf("got %v, %v", fetchError, err)
 		}
 		other = r
 		other.PasswordFile, other.Dir = "", t.TempDir()

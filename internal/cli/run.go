@@ -156,12 +156,12 @@ func source(config settings.Settings, localRepo string, runner *reconcile.Runner
 		default:
 			tree, fetchError, err = remote.Read(ctx, render.Paths...)
 		}
-		if err != nil {
-			return snapshot, err
-		}
 		snapshot.Commit = tree.Commit
 		if fetchError != nil {
 			snapshot.FetchError = fetchError.Error()
+		}
+		if err != nil {
+			return snapshot, err
 		}
 		repository, err := render.Load(tree)
 		if err != nil {
