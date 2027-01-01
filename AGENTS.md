@@ -19,7 +19,7 @@ New slow step → cache it (main saves, PRs restore, key on the lockfile), skip 
 ## Stack
 
 Presets: https://github.com/BlackDark/agent-presets (aligned 2026-12-28; read `stack/core.md` or the relevant preset when choosing a new library/pattern or when asked to align with presets; bump the date after aligning).
-Deviations: Go instead of Rust, GPL-3.0 instead of MIT: both chosen to reuse Materia code, which did not happen (`docs/adr/0001`).
+Deviations: Go instead of Rust, GPL-3.0 instead of MIT.
 SOPS is used as a library although it makes the binary five times larger (43 MB): hosts then need no second program, and decryption is not our code.
 Own code instead of a library: the unit file parser (`internal/unitfile`), because go-systemd rejects lines over 2048 bytes, which systemd accepts.
 
@@ -43,7 +43,7 @@ Same PR, only what the change touches:
 ## Code style
 
 - Reuse first: existing repo code → installed deps → stdlib/platform → propose an established library → own code (ask first; record under Stack).
-- Code copied from another project keeps its copyright notice and names the source commit. Materia (GPL-3.0) and podcd (MIT) may be copied; FetchIt and syslet are AGPL-3.0, so take ideas only.
+- Code copied from another project keeps its copyright notice and names the source commit. podcd (MIT) may be copied; FetchIt and syslet are AGPL-3.0, so take ideas only.
 - Data in, data out: pure functions, side effects (I/O, time, randomness) at the edges and passed in.
 - Expected failures are `error` values; panic for bugs only.
 - Small units: split a file past ~400 lines, a function past ~60.

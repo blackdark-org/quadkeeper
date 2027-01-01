@@ -4,55 +4,47 @@ Checked on 2026-12-29 by reading each project's newest code and documentation. W
 
 ## Why quadkeeper
 
-The closest tools are [Materia](https://github.com/stryan/materia), [podcd](https://github.com/podcd/podcd) and [quadmatic](https://github.com/codyprime/quadmatic). All four take files from Git and can undo a bad update. quadkeeper differs in what happens next:
+The closest tools are [podcd](https://github.com/podcd/podcd) and [quadmatic](https://github.com/codyprime/quadmatic). All three take files from Git and can undo a bad update. quadkeeper differs in what happens next:
 
-- **A container that turns unhealthy is rolled back.** quadkeeper [reads health from Podman](design.md#health). podcd [leaves an unhealthy update running and reports it](https://github.com/podcd/podcd/blob/main/docs/docs/reconciliation.md). Materia and quadmatic look at the state of the systemd unit, which reflects a healthcheck only if the unit waits for it (`Notify=healthy`). Materia then rolls back only if systemd gives up before Materia's own timeout does.
+- **A container that turns unhealthy is rolled back.** quadkeeper [reads health from Podman](design.md#health). podcd [leaves an unhealthy update running and reports it](https://github.com/podcd/podcd/blob/main/docs/docs/reconciliation.md). quadmatic looks at the state of the systemd unit, which reflects a healthcheck only if the unit waits for it (`Notify=healthy`).
 - **A late crash is caught.** Later runs [check the new version again](design.md#health) and roll it back if a service crashed or is unhealthy at that moment. By default, a version is confirmed after 10 minutes at the earliest. From then on, a failure is reported, not rolled back.
-- **One failure stays in its component.** The other components still update, except those that [depend on one that is down](design.md#dependencies). Materia rolls back the whole repository and quadmatic the whole run. In podcd a newly failed update stops the pass before it reaches the remaining applications.
-- **A bad commit is tried once.** quadkeeper [waits for a new version or `retry`](design.md#failure-policy). Materia and quadmatic apply the commit again on every later run. By default, podcd retries an update it rolled back five times, then every hour.
-- **A rollback runs the image that was checked,** even if its tag has moved, because quadkeeper [pins images by digest](design.md#failure-policy). We found no pinning of container images in the other three.
+- **One failure stays in its component.** The other components still update, except those that [depend on one that is down](design.md#dependencies). quadmatic rolls back the whole run. In podcd a newly failed update stops the pass before it reaches the remaining applications.
+- **A bad commit is tried once.** quadkeeper [waits for a new version or `retry`](design.md#failure-policy). quadmatic applies the commit again on every later run. By default, podcd retries an update it rolled back five times, then every hour.
+- **A rollback runs the image that was checked,** even if its tag has moved, because quadkeeper [pins images by digest](design.md#failure-policy). We found no pinning of container images in the other two.
 
 quadkeeper is also new, and the other tools do things it does not: see [which one fits](#which-one-fits).
 
 ## The closest tools
 
-| | quadkeeper | Materia | podcd | quadmatic |
-|---|---|---|---|---|
-| **Input** | Quadlet and systemd files, optional templates | Quadlet and systemd files, templates | Kubernetes Pod manifests | Quadlet files, templates |
-| **Runs as** | root or rootless user | root or rootless (root is tested more) | rootless | root, for rootless users |
-| **Rollback** | ✅ on by default | ⚠️ off by default | ✅ on by default | ✅ on by default |
-| **Start fails** | ✅ rolled back | ⚠️ not if it outlasts the timeout | ✅ rolled back | ✅ rolled back |
-| **Container unhealthy** | ✅ rolled back | ⚠️ needs `Notify=healthy`, depends on timeouts | ❌ reported, stays | ⚠️ needs `Notify=healthy` |
-| **Crash shortly after** | ✅ rolled back | ❌ | ❌ | ❌ |
-| **What goes back** | the component | all of the repository | the application | the whole run |
-| **Bad commit** | tried once | applied again every run | 5 retries, then hourly (defaults) | applied again every run |
-| **Container image pinned** | ✅ | none found | none found | none found |
-| **Encrypted secrets** | SOPS | SOPS, age | env, file, Vault; no built-in SOPS or age | age |
-| **Notifications** | Apprise | webhook | none found | none found |
-| **Prometheus metrics** | file or HTTP | file | HTTP | HTTP |
+| | quadkeeper | podcd | quadmatic |
+|---|---|---|---|
+| **Input** | Quadlet and systemd files, optional templates | Kubernetes Pod manifests | Quadlet files, templates |
+| **Runs as** | root or rootless user | rootless | root, for rootless users |
+| **Rollback** | ✅ on by default | ✅ on by default | ✅ on by default |
+| **Start fails** | ✅ rolled back | ✅ rolled back | ✅ rolled back |
+| **Container unhealthy** | ✅ rolled back | ❌ reported, stays | ⚠️ needs `Notify=healthy` |
+| **Crash shortly after** | ✅ rolled back | ❌ | ❌ |
+| **What goes back** | the component | the application | the whole run |
+| **Bad commit** | tried once | 5 retries, then hourly (defaults) | applied again every run |
+| **Container image pinned** | ✅ | none found | none found |
+| **Encrypted secrets** | SOPS | env, file, Vault; no built-in SOPS or age | age |
+| **Notifications** | Apprise | none found | none found |
+| **Prometheus metrics** | file or HTTP | HTTP | HTTP |
 
 ✅ yes, ⚠️ with a condition, ❌ no. "None found" means that a search of the code and documentation showed nothing.
 
-The rows assume that there is an earlier good version to go back to. quadkeeper rolls back only until the new version is confirmed. In Materia, rollback is [`rollback.kind = "service"`](https://github.com/stryan/materia/blob/master/docs/markdown/reference/materia-config.5.md), and the rows below "Rollback" assume it is set. Its timeout is 90 seconds by default for a container.
+The rows assume that there is an earlier good version to go back to. quadkeeper rolls back only until the new version is confirmed.
 
 ## Which one fits
 
 | If you want | Look at |
 |---|---|
 | plain Quadlet files with health-based rollback per component | quadkeeper |
-| sources other than one Git repository, such as OCI images or several repositories | Materia |
 | Kubernetes manifests as input, or Docker as well as Podman | podcd |
 | the tool to create the Linux users and VLANs too | quadmatic |
 | Ansible or kube YAML next to Quadlet | FetchIt |
 
 ## Background
-
-### Materia
-
-The tool we used before, and the origin of our repository layout: components, Go templates, SOPS, plain files next to templates.
-
-- **Better at:** OCI sources, components from other repositories, more ways to store secrets, and `.kube` and `.build` files.
-- **Why we started our own:** [ADR 0001](adr/0001-own-tool-instead-of-a-materia-fork.md).
 
 ### podcd
 
