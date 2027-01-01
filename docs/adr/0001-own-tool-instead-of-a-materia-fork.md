@@ -13,3 +13,7 @@ We ran a fork of [Materia](https://github.com/stryan/materia) and added retries,
 - The license is GPL-3.0, because we reuse Materia code.
 - The language is Go for the same reason.
 - We have to cover edge cases that Materia and podcd already solved. Their closed bugs are test ideas.
+
+## Update, 2027-01-01
+
+We did not copy Materia's code after all: a comparison with its source found no copied blocks. Systemd control, Git, SOPS and locking are our own code on top of libraries. The language and the license stay as they are.

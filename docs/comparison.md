@@ -52,8 +52,7 @@ The rows assume that there is an earlier good version to go back to. quadkeeper 
 The tool we used before, and the origin of our repository layout: components, Go templates, SOPS, plain files next to templates.
 
 - **Better at:** OCI sources, components from other repositories, more ways to store secrets, and `.kube` and `.build` files.
-- **We borrow:** systemd control, SOPS, Git and locking code.
-- **Why we started our own:** [ADR 0001](adr/0001-own-tool-instead-of-a-materia-fork.md). To switch, see [Move from Materia](migrate-from-materia.md).
+- **Why we started our own:** [ADR 0001](adr/0001-own-tool-instead-of-a-materia-fork.md).
 
 ### podcd
 

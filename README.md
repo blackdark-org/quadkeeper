@@ -8,7 +8,7 @@ One binary per host, rootless or root. No Kubernetes, no central server.
 [![CI](https://github.com/blackdark-org/quadkeeper/actions/workflows/ci.yml/badge.svg)](https://github.com/blackdark-org/quadkeeper/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/blackdark-org/quadkeeper)](LICENSE)
 
-[Install](docs/install.md) · [Design](docs/design.md) · [Comparison](docs/comparison.md) · [Move from Materia](docs/migrate-from-materia.md)
+[Install](docs/install.md) · [Design](docs/design.md) · [Comparison](docs/comparison.md)
 
 </div>
 
