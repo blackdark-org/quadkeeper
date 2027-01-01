@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -127,12 +128,12 @@ func TestDamagedCloneThatCannotBeReplaced(t *testing.T) {
 	dir, push := origin(t)
 	first := push("one")
 	backend := serveHTTP(t, dir)
-	fetches := 0
+	var fetches atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/info/refs") {
-			fetches++
+			fetches.Add(1)
 		}
-		if fetches > 2 {
+		if fetches.Load() > 2 {
 			http.Error(w, "down", http.StatusInternalServerError)
 			return
 		}
@@ -146,8 +147,8 @@ func TestDamagedCloneThatCannotBeReplaced(t *testing.T) {
 	damagePacks(t, r)
 
 	_, fetchError, err := r.Read(t.Context(), "file")
-	if fetchError == nil || err == nil || !strings.Contains(err.Error(), "clone the repository again") || fetches != 3 {
-		t.Errorf("got %v, %v after %d fetches", fetchError, err, fetches)
+	if fetchError == nil || err == nil || !strings.Contains(err.Error(), "clone the repository again") || fetches.Load() != 3 {
+		t.Errorf("got %v, %v after %d fetches", fetchError, err, fetches.Load())
 	}
 }
 
