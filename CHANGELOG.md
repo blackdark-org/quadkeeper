@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/blackdark-org/quadkeeper/compare/v0.4.0...v0.4.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* report a failed fetch when there is no local copy ([#75](https://github.com/blackdark-org/quadkeeper/issues/75)) (@BlackDark) ([85e96cf](https://github.com/blackdark-org/quadkeeper/commit/85e96cf61687ebd839386035317e0d150e1b6cc4ebebb564591fda829b0050d7))
+
 ## [0.4.0](https://github.com/blackdark-org/quadkeeper/compare/v0.3.2...v0.4.0) (2026-12-30)
 
 
